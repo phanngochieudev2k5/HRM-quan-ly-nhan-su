@@ -17,7 +17,7 @@ router.get('/my-feedbacks', PayrollController.getMyFeedbacks);
 router.get('/feedbacks', requireRole('Finance', 'Admin', 'HR'), PayrollController.getAllFeedbacks);
 router.put('/feedback/:id/resolve', requireRole('Finance', 'Admin', 'HR'), PayrollController.resolveFeedback);
 
-// Các thao tác tính toán & chốt bảng lương dành cho Finance / Admin / HR
+// Các thao tác tính toán & chốt bảng lương dành cho Finance / Admin / HR (US-28)
 router.get('/periods', requireRole('Finance', 'Admin', 'HR'), PayrollController.getPeriods);
 router.get('/config', requireRole('Finance', 'Admin', 'HR'), PayrollController.getConfig);
 router.put('/config', requireRole('Finance', 'Admin', 'HR'), PayrollController.updateConfig);
@@ -26,5 +26,14 @@ router.post('/calculate', requireRole('Finance', 'Admin', 'HR'), PayrollControll
 router.put('/adjustment', requireRole('Finance', 'Admin', 'HR'), PayrollController.saveAdjustment);
 router.post('/lock', requireRole('Finance', 'Admin', 'HR'), PayrollController.lockPeriod);
 router.post('/unlock', requireRole('Finance', 'Admin', 'HR'), PayrollController.unlockPeriod);
+
+// US-27: Quản lý thành phần lương (Gross/Net, phụ cấp, giảm trừ, BHXH)
+router.post('/periods', requireRole('Finance', 'Admin'), PayrollController.createPeriod);
+router.delete('/periods/:periodId', requireRole('Finance', 'Admin'), PayrollController.deletePeriod);
+router.patch('/periods/:periodId/lock', requireRole('Finance', 'Admin'), PayrollController.togglePeriodLockById);
+router.get('/details', requireRole('Finance', 'Admin', 'HR'), PayrollController.getPayrollDetails);
+router.post('/calculate/:periodId', requireRole('Finance', 'Admin'), PayrollController.calculatePeriodById);
+router.put('/details/:detailId', requireRole('Finance', 'Admin'), PayrollController.updatePayrollDetail);
+router.get('/departments', requireRole('Finance', 'Admin', 'HR'), PayrollController.getDepartments);
 
 export default router;

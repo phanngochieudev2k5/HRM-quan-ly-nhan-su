@@ -263,6 +263,43 @@ export const connectDb = async () => {
                         IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID(N'tblOvertimeRequest') AND name = 'UpdatedAt')
                             ALTER TABLE tblOvertimeRequest ADD UpdatedAt DATETIME2 DEFAULT SYSDATETIME();
                     END
+
+                    -- Migration an toàn cho Phân hệ Quản lý thành phần lương (US-27)
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblPayrollPeriod')
+                    BEGIN
+                        CREATE TABLE tblPayrollPeriod (
+                            PeriodId INT IDENTITY(1,1) PRIMARY KEY,
+                            PeriodCode VARCHAR(50) NOT NULL UNIQUE,
+                            PeriodName NVARCHAR(100) NOT NULL,
+                            StandardWorkDays DECIMAL(5, 1) NOT NULL DEFAULT 26,
+                            TotalGrossPay DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            TotalNetPay DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            IsLocked BIT NOT NULL DEFAULT 0,
+                            LockedByUserId INT NULL
+                        );
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblPayrollDetail')
+                    BEGIN
+                        CREATE TABLE tblPayrollDetail (
+                            DetailId INT IDENTITY(1,1) PRIMARY KEY,
+                            PeriodId INT NOT NULL,
+                            EmployeeId INT NOT NULL,
+                            ActualWorkDays DECIMAL(5, 1) NOT NULL DEFAULT 0,
+                            PaidLeaveDays DECIMAL(5, 1) NOT NULL DEFAULT 0,
+                            UnpaidLeaveDays DECIMAL(5, 1) NOT NULL DEFAULT 0,
+                            OvertimeHours DECIMAL(6, 2) NOT NULL DEFAULT 0,
+                            BaseSalary DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            ActualBaseSalary DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            TotalAllowance DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            OvertimePay DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            TotalGrossSalary DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            BhxhDeduction DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            BhytDeduction DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            BhtnDeduction DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                            PersonalTaxDeduction DECIMAL(18, 2) NOT NULL DEFAULT 0
+                        );
+                    END
                 `);
             } catch (migrationErr) {
                 console.warn(
