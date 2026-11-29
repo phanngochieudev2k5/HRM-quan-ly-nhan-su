@@ -84,6 +84,42 @@ export const PayrollService = {
   async resolveFeedback(id, { status, accountantReply }) {
     const res = await ApiClient.put(`/payroll/feedback/${id}/resolve`, { status, accountantReply });
     return res.data;
+  },
+
+  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG ====================
+
+  async createPeriod(payload) {
+    return await ApiClient.post('/payroll/periods', payload);
+  },
+
+  async deletePeriod(periodId) {
+    return await ApiClient.delete(`/payroll/periods/${periodId}`);
+  },
+
+  async getPayrollDetails({ periodId, departmentId = 'ALL', search = '' } = {}) {
+    const query = new URLSearchParams();
+    if (periodId) query.append('periodId', periodId);
+    if (departmentId && departmentId !== 'ALL') query.append('departmentId', departmentId);
+    if (search && search.trim()) query.append('search', search.trim());
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return await ApiClient.get(`/payroll/details${qs}`);
+  },
+
+  async calculatePeriodById(periodId, options = {}) {
+    return await ApiClient.post(`/payroll/calculate/${periodId}`, options);
+  },
+
+  async updatePayrollDetail(detailId, payload) {
+    return await ApiClient.put(`/payroll/details/${detailId}`, payload);
+  },
+
+  async togglePeriodLockById(periodId, isLocked) {
+    return await ApiClient.patch(`/payroll/periods/${periodId}/lock`, { isLocked });
+  },
+
+  async getDepartments() {
+    const res = await ApiClient.get('/payroll/departments');
+    return res.data || [];
   }
 };
 

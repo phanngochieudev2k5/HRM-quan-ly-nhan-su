@@ -1,4 +1,6 @@
 import { PayrollModel } from '../Models/PayrollModel.js';
+import { PayrollService } from '../Services/PayrollService.js';
+import { parseYearMonthFromPeriod } from '../Utils/PayrollCalculator.js';
 import { sendSuccess, sendError } from '../Utils/ResponseHelper.js';
 
 function parsePeriodQuery(source) {
@@ -6,11 +8,11 @@ function parsePeriodQuery(source) {
   let year = Number(source.year);
   let month = Number(source.month);
 
-  if (source.period && typeof source.period === 'string' && source.period.includes('-')) {
-    const [y, m] = source.period.split('-').map(Number);
-    if (y > 2000 && m >= 1 && m <= 12) {
-      year = y;
-      month = m;
+  if (source.period && typeof source.period === 'string') {
+    const parsed = parseYearMonthFromPeriod(source.period, '');
+    if (parsed.year > 2000 && parsed.month >= 1 && parsed.month <= 12 && /(20\d{2})[-_/]?(0?[1-9]|1[0-2])\b/.test(source.period)) {
+      year = parsed.year;
+      month = parsed.month;
     }
   }
 
@@ -248,6 +250,131 @@ export class PayrollController {
     } catch (error) {
       console.error('[PayrollController.resolveFeedback]', error);
       return sendError(res, error.message || 'Lỗi xử lý phản hồi kỳ lương', 400);
+    }
+  }
+
+  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG ====================
+
+  /**
+   * POST /api/payroll/periods
+   */
+  static async createPeriod(req, res) {
+    try {
+      const created = await PayrollService.createPeriod(req.body || {});
+      return sendSuccess(res, created, `Tạo kỳ lương "${created.PeriodName}" thành công!`, 201);
+    } catch (error) {
+      console.error('[PayrollController.createPeriod]', error);
+      return sendError(res, error.message || 'Lỗi tạo kỳ lương mới', error.statusCode || 400);
+    }
+  }
+
+  /**
+   * GET /api/payroll/details?periodId=...&departmentId=...&search=...
+   */
+  static async getPayrollDetails(req, res) {
+    try {
+      const { periodId, departmentId, search, q } = req.query;
+      const data = await PayrollService.getPayrollDetails({
+        periodId,
+        departmentId: departmentId || 'ALL',
+        search: search || q || ''
+      });
+      return sendSuccess(res, data, 'Lấy chi tiết thành phần lương thành công!');
+    } catch (error) {
+      console.error('[PayrollController.getPayrollDetails]', error);
+      return sendError(res, error.message || 'Lỗi tải chi tiết thành phần lương', error.statusCode || 500);
+    }
+  }
+
+  /**
+   * POST /api/payroll/calculate/:periodId
+   */
+  static async calculatePeriodById(req, res) {
+    try {
+      const { periodId } = req.params;
+      const result = await PayrollService.calculatePeriodPayroll(periodId);
+      return sendSuccess(
+        res,
+        result,
+        `Đã tính toán bảng lương kỳ "${result.period?.PeriodName}" (${result.periodStartDate} → ${result.periodEndDate}) cho ${result.calculatedCount} nhân sự!`
+      );
+    } catch (error) {
+      console.error('[PayrollController.calculatePeriodById]', error);
+      return sendError(res, error.message || 'Lỗi tính toán bảng lương theo kỳ', error.statusCode || 400);
+    }
+  }
+
+  /**
+   * PUT /api/payroll/details/:detailId
+   */
+  static async updatePayrollDetail(req, res) {
+    try {
+      const { detailId } = req.params;
+      const updated = await PayrollService.updatePayrollDetail(detailId, req.body || {});
+      return sendSuccess(
+        res,
+        updated,
+        `Đã cập nhật thành phần lương cho ${updated.detail?.FullName || 'nhân viên'} thành công!`
+      );
+    } catch (error) {
+      console.error('[PayrollController.updatePayrollDetail]', error);
+      return sendError(res, error.message || 'Lỗi cập nhật thành phần lương', error.statusCode || 400);
+    }
+  }
+
+  /**
+   * PATCH /api/payroll/periods/:periodId/lock
+   */
+  static async togglePeriodLockById(req, res) {
+    try {
+      const { periodId } = req.params;
+      const { isLocked, IsLocked } = req.body || {};
+      const lockInput = isLocked !== undefined ? isLocked : IsLocked;
+      const updated = await PayrollService.togglePeriodLock(periodId, {
+        isLocked: lockInput,
+        userId: req.user?.userId || req.user?.id || null
+      });
+      return sendSuccess(
+        res,
+        updated,
+        updated.IsLocked
+          ? `Đã khóa sổ kỳ lương "${updated.PeriodName}"!`
+          : `Đã mở khóa kỳ lương "${updated.PeriodName}" để chỉnh sửa!`
+      );
+    } catch (error) {
+      console.error('[PayrollController.togglePeriodLockById]', error);
+      return sendError(res, error.message || 'Lỗi khóa/mở khóa kỳ lương', error.statusCode || 400);
+    }
+  }
+
+  /**
+   * DELETE /api/payroll/periods/:periodId
+   */
+  static async deletePeriod(req, res) {
+    try {
+      const { periodId } = req.params;
+      const deleted = await PayrollService.deletePeriod(periodId);
+      return sendSuccess(
+        res,
+        deleted,
+        `Đã xóa kỳ lương "[${deleted.PeriodCode}] ${deleted.PeriodName}" thành công!`
+      );
+    } catch (error) {
+      console.error('[PayrollController.deletePeriod]', error);
+      return sendError(res, error.message || 'Lỗi xóa kỳ lương', error.statusCode || 400);
+    }
+  }
+
+  /**
+   * GET /api/payroll/departments
+   */
+  static async getDepartments(req, res) {
+    try {
+      const depts = await PayrollService.getDepartments();
+      return sendSuccess(res, depts, 'Lấy danh sách phòng ban thành công!');
+    } catch (error) {
+      console.error('[PayrollController.getDepartments]', error);
+      return sendError(res, error.message || 'Lỗi lấy danh sách phòng ban', 500);
     }
   }
 }

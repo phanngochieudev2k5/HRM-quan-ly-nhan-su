@@ -1,4 +1,31 @@
 import { connectDb, sql } from '../Config/DbConfig.js';
+import { getMonthDateRange, parseYearMonthFromPeriod } from '../Utils/PayrollCalculator.js';
+
+async function inspectTableColumns(executor, tableName) {
+  const req = new sql.Request(executor);
+  req.input('tableName', sql.NVarChar(128), tableName);
+  const res = await req.query(`
+    SELECT 
+      COLUMN_NAME AS columnName,
+      IS_NULLABLE AS isNullable,
+      CHARACTER_MAXIMUM_LENGTH AS charMaxLength,
+      COLUMNPROPERTY(OBJECT_ID(N'dbo.' + @tableName), COLUMN_NAME, 'IsComputed') AS isComputed,
+      COLUMNPROPERTY(OBJECT_ID(N'dbo.' + @tableName), COLUMN_NAME, 'IsIdentity') AS isIdentity
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME = @tableName
+  `);
+  const cols = {};
+  for (const row of res.recordset || []) {
+    cols[row.columnName.toLowerCase()] = {
+      name: row.columnName,
+      isNullable: row.isNullable === 'YES',
+      charMaxLength: row.charMaxLength,
+      isComputed: Number(row.isComputed) === 1,
+      isIdentity: Number(row.isIdentity) === 1
+    };
+  }
+  return cols;
+}
 
 const DEFAULT_CONFIG = {
   congChuan: 26,
@@ -139,12 +166,30 @@ export class PayrollModel {
 
   static async getPeriodsList(onlyLocked = false) {
     const pool = await connectDb();
-    const whereClause = onlyLocked ? 'WHERE IsLocked = 1' : '';
+    const cols = await inspectTableColumns(pool, 'tblPayrollPeriod');
+    const whereClause = onlyLocked ? 'WHERE ISNULL(p.IsLocked, 0) = 1' : '';
+    const extraCols = [
+      cols.lockedat ? 'p.LockedAt' : 'NULL AS LockedAt',
+      cols.createdat ? 'p.CreatedAt' : 'NULL AS CreatedAt'
+    ].join(', ');
+
     const res = await pool.request().query(`
-      SELECT PeriodId, PeriodCode, PeriodName, StandardWorkDays, TotalGrossPay, TotalNetPay, IsLocked, LockedByUserId, LockedAt, CreatedAt
-      FROM tblPayrollPeriod
+      SELECT 
+        p.PeriodId,
+        p.PeriodCode,
+        p.PeriodName,
+        CAST(ISNULL(p.StandardWorkDays, 26) AS FLOAT) AS StandardWorkDays,
+        CAST(ISNULL(p.TotalGrossPay, 0) AS FLOAT) AS TotalGrossPay,
+        CAST(ISNULL(p.TotalNetPay, 0) AS FLOAT) AS TotalNetPay,
+        CAST(ISNULL(p.IsLocked, 0) AS BIT) AS IsLocked,
+        p.LockedByUserId,
+        u.FullName AS LockedByName,
+        ${extraCols},
+        (SELECT COUNT(*) FROM tblPayrollDetail d WHERE d.PeriodId = p.PeriodId) AS EmployeeCount
+      FROM tblPayrollPeriod p
+      LEFT JOIN tblUser u ON p.LockedByUserId = u.UserId
       ${whereClause}
-      ORDER BY PeriodCode DESC
+      ORDER BY p.PeriodId DESC, p.PeriodCode DESC
     `);
     return res.recordset || [];
   }
@@ -801,5 +846,793 @@ export class PayrollModel {
         WHERE FeedbackId = @FeedbackId
       `);
     return res.recordset[0] || null;
+  }
+
+  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG & KỲ LƯƠNG ====================
+
+  static async getPeriodById(periodId, executor = null) {
+    const db = executor || (await connectDb());
+    const cols = await inspectTableColumns(db, 'tblPayrollPeriod');
+    const req = new sql.Request(db);
+    req.input('periodId', sql.Int, periodId);
+    const extraCols = [
+      cols.lockedat ? 'p.LockedAt' : 'NULL AS LockedAt',
+      cols.createdat ? 'p.CreatedAt' : 'NULL AS CreatedAt',
+      cols.month ? 'p.Month' : 'NULL AS Month',
+      cols.year ? 'p.Year' : 'NULL AS Year',
+      cols.startdate ? 'CONVERT(varchar(10), p.StartDate, 23) AS StartDate' : 'NULL AS StartDate',
+      cols.enddate ? 'CONVERT(varchar(10), p.EndDate, 23) AS EndDate' : 'NULL AS EndDate'
+    ].join(', ');
+
+    const res = await req.query(`
+      SELECT 
+        p.PeriodId,
+        p.PeriodCode,
+        p.PeriodName,
+        CAST(ISNULL(p.StandardWorkDays, 26) AS FLOAT) AS StandardWorkDays,
+        CAST(ISNULL(p.TotalGrossPay, 0) AS FLOAT) AS TotalGrossPay,
+        CAST(ISNULL(p.TotalNetPay, 0) AS FLOAT) AS TotalNetPay,
+        CAST(ISNULL(p.IsLocked, 0) AS BIT) AS IsLocked,
+        p.LockedByUserId,
+        u.FullName AS LockedByName,
+        ${extraCols},
+        (SELECT COUNT(*) FROM tblPayrollDetail d WHERE d.PeriodId = p.PeriodId) AS EmployeeCount
+      FROM tblPayrollPeriod p
+      LEFT JOIN tblUser u ON p.LockedByUserId = u.UserId
+      WHERE p.PeriodId = @periodId
+    `);
+    return res.recordset[0] || null;
+  }
+
+  static async createPeriod({ periodCode, periodName, standardWorkDays = 26 }) {
+    const pool = await connectDb();
+    const cols = await inspectTableColumns(pool, 'tblPayrollPeriod');
+
+    const maxCodeLen = cols.periodcode?.charMaxLength;
+    if (maxCodeLen && maxCodeLen > 0 && periodCode.length > maxCodeLen) {
+      throw new Error(
+        `Mã kỳ lương "${periodCode}" vượt quá giới hạn ${maxCodeLen} ký tự của cột PeriodCode trong SQL Server (VD hợp lệ: PR-2026-12).`
+      );
+    }
+
+    const dupCheck = await pool.request()
+      .input('code', sql.NVarChar(50), periodCode)
+      .query('SELECT TOP 1 PeriodId, PeriodCode, PeriodName FROM tblPayrollPeriod WHERE UPPER(LTRIM(RTRIM(PeriodCode))) = UPPER(@code)');
+
+    if (dupCheck.recordset.length > 0) {
+      const existing = dupCheck.recordset[0];
+      throw new Error(`Mã kỳ lương "${existing.PeriodCode}" (${existing.PeriodName}) đã tồn tại trong hệ thống!`);
+    }
+
+    const req = pool.request();
+    req.input('PeriodCode', sql.NVarChar(50), periodCode);
+    req.input('PeriodName', sql.NVarChar(150), periodName);
+    req.input('StandardWorkDays', sql.Decimal(5, 1), standardWorkDays);
+    req.input('TotalGrossPay', sql.Decimal(18, 2), 0);
+    req.input('TotalNetPay', sql.Decimal(18, 2), 0);
+    req.input('IsLocked', sql.Bit, 0);
+
+    const insertCols = ['PeriodCode', 'PeriodName', 'StandardWorkDays', 'TotalGrossPay', 'TotalNetPay', 'IsLocked'];
+    const insertVals = ['@PeriodCode', '@PeriodName', '@StandardWorkDays', '@TotalGrossPay', '@TotalNetPay', '@IsLocked'];
+
+    const { year, month } = parseYearMonthFromPeriod(periodCode, periodName);
+    const { startDate, endDate } = getMonthDateRange(year, month);
+
+    if (cols.lockedbyuserid && !cols.lockedbyuserid.isComputed) {
+      req.input('LockedByUserId', sql.Int, null);
+      insertCols.push('LockedByUserId');
+      insertVals.push('@LockedByUserId');
+    }
+    if (cols.month && !cols.month.isComputed) {
+      req.input('Month', sql.Int, month);
+      insertCols.push(cols.month.name);
+      insertVals.push('@Month');
+    }
+    if (cols.year && !cols.year.isComputed) {
+      req.input('Year', sql.Int, year);
+      insertCols.push(cols.year.name);
+      insertVals.push('@Year');
+    }
+    if (cols.startdate && !cols.startdate.isComputed) {
+      req.input('StartDate', sql.Date, startDate);
+      insertCols.push(cols.startdate.name);
+      insertVals.push('@StartDate');
+    }
+    if (cols.enddate && !cols.enddate.isComputed) {
+      req.input('EndDate', sql.Date, endDate);
+      insertCols.push(cols.enddate.name);
+      insertVals.push('@EndDate');
+    }
+
+    const res = await req.query(`
+      INSERT INTO tblPayrollPeriod (${insertCols.join(', ')})
+      OUTPUT INSERTED.PeriodId
+      VALUES (${insertVals.join(', ')})
+    `);
+
+    const periodId = res.recordset[0]?.PeriodId;
+    return await this.getPeriodById(periodId, pool);
+  }
+
+  static buildPayrollDetailSelectExpressions(detailCols) {
+    // Tương thích cả schema US-27 (PersonalTaxDeduction là Thuế TNCN) lẫn snapshot US-28 (lưu PersonalIncomeTax riêng)
+    const taxExpr = detailCols.personalincometax
+      ? `CASE
+          WHEN pd.${detailCols.personalincometax.name} IS NOT NULL
+            AND ISNULL(pd.PersonalTaxDeduction, 0) >= 11000000
+            AND pd.NetSalary IS NOT NULL
+            AND ABS((ISNULL(pd.TotalGrossSalary, 0) - ISNULL(pd.BhxhDeduction, 0) - ISNULL(pd.BhytDeduction, 0) - ISNULL(pd.BhtnDeduction, 0) - ISNULL(pd.${detailCols.personalincometax.name}, 0)) - ISNULL(pd.NetSalary, 0)) < 10
+          THEN ISNULL(pd.${detailCols.personalincometax.name}, 0)
+          ELSE ISNULL(pd.PersonalTaxDeduction, 0)
+        END`
+      : `ISNULL(pd.PersonalTaxDeduction, 0)`;
+
+    const netExpr = `(ISNULL(pd.TotalGrossSalary, 0) - (ISNULL(pd.BhxhDeduction, 0) + ISNULL(pd.BhytDeduction, 0) + ISNULL(pd.BhtnDeduction, 0) + (${taxExpr})))`;
+
+    return { taxExpr, netExpr };
+  }
+
+  static async getDetailsByPeriod({ periodId, departmentId = null, search = '' }) {
+    const pool = await connectDb();
+    const detailCols = await inspectTableColumns(pool, 'tblPayrollDetail');
+    const { taxExpr, netExpr } = this.buildPayrollDetailSelectExpressions(detailCols);
+
+    const req = pool.request();
+    req.input('periodId', sql.Int, periodId);
+
+    const whereConditions = ['pd.PeriodId = @periodId'];
+
+    if (departmentId && departmentId !== 'ALL' && departmentId !== 'all') {
+      const deptInt = parseInt(departmentId, 10);
+      if (!Number.isNaN(deptInt) && deptInt > 0) {
+        req.input('deptId', sql.Int, deptInt);
+        whereConditions.push('e.DepartmentId = @deptId');
+      }
+    }
+
+    if (search && search.trim()) {
+      req.input('search', sql.NVarChar(100), `%${search.trim()}%`);
+      whereConditions.push(
+        '(e.FullName LIKE @search OR e.EmployeeCode LIKE @search OR d.DepartmentName LIKE @search OR p.PositionName LIKE @search)'
+      );
+    }
+
+    const res = await req.query(`
+      SELECT 
+        pd.DetailId,
+        pd.PeriodId,
+        pd.EmployeeId,
+        e.EmployeeCode,
+        e.FullName,
+        e.DepartmentId,
+        d.DepartmentName,
+        e.PositionId,
+        p.PositionName,
+        CAST(ISNULL(p.BaseSalaryMin, 0) AS FLOAT) AS BaseSalaryMin,
+        ISNULL(e.DependentsCount, 0) AS DependentsCount,
+        e.BankName,
+        e.BankAccountNumber,
+        e.TaxCode,
+        e.InsuranceBookNumber,
+        CAST(ISNULL(e.InsuranceSalary, 0) AS FLOAT) AS InsuranceSalary,
+        CAST(ISNULL(pd.ActualWorkDays, 0) AS FLOAT) AS ActualWorkDays,
+        CAST(ISNULL(pd.PaidLeaveDays, 0) AS FLOAT) AS PaidLeaveDays,
+        CAST(ISNULL(pd.UnpaidLeaveDays, 0) AS FLOAT) AS UnpaidLeaveDays,
+        CAST(ISNULL(pd.OvertimeHours, 0) AS FLOAT) AS OvertimeHours,
+        CAST(ISNULL(pd.BaseSalary, 0) AS FLOAT) AS BaseSalary,
+        CAST(ISNULL(pd.ActualBaseSalary, 0) AS FLOAT) AS ActualBaseSalary,
+        CAST(ISNULL(pd.TotalAllowance, 0) AS FLOAT) AS TotalAllowance,
+        CAST(ISNULL(pd.OvertimePay, 0) AS FLOAT) AS OvertimePay,
+        CAST(ISNULL(pd.TotalGrossSalary, 0) AS FLOAT) AS TotalGrossSalary,
+        CAST(ISNULL(pd.BhxhDeduction, 0) AS FLOAT) AS BhxhDeduction,
+        CAST(ISNULL(pd.BhytDeduction, 0) AS FLOAT) AS BhytDeduction,
+        CAST(ISNULL(pd.BhtnDeduction, 0) AS FLOAT) AS BhtnDeduction,
+        CAST(${taxExpr} AS FLOAT) AS PersonalTaxDeduction,
+        CAST((ISNULL(pd.BhxhDeduction, 0) + ISNULL(pd.BhytDeduction, 0) + ISNULL(pd.BhtnDeduction, 0)) AS FLOAT) AS TotalInsurance,
+        CAST((ISNULL(pd.BhxhDeduction, 0) + ISNULL(pd.BhytDeduction, 0) + ISNULL(pd.BhtnDeduction, 0) + (${taxExpr})) AS FLOAT) AS TotalDeductions,
+        CAST(${netExpr} AS FLOAT) AS NetSalary,
+        pp.PeriodCode,
+        pp.PeriodName,
+        CAST(ISNULL(pp.StandardWorkDays, 26) AS FLOAT) AS StandardWorkDays,
+        CAST(ISNULL(pp.IsLocked, 0) AS BIT) AS IsLocked
+      FROM tblPayrollDetail pd
+      INNER JOIN tblPayrollPeriod pp ON pd.PeriodId = pp.PeriodId
+      INNER JOIN tblEmployee e ON pd.EmployeeId = e.EmployeeId
+      LEFT JOIN tblDepartment d ON e.DepartmentId = d.DepartmentId
+      LEFT JOIN tblPosition p ON e.PositionId = p.PositionId
+      WHERE ${whereConditions.join(' AND ')}
+      ORDER BY e.EmployeeCode ASC, pd.DetailId ASC
+    `);
+
+    return res.recordset || [];
+  }
+
+  static async getDetailById(detailId, executor = null) {
+    const db = executor || (await connectDb());
+    const detailCols = await inspectTableColumns(db, 'tblPayrollDetail');
+    const { taxExpr, netExpr } = this.buildPayrollDetailSelectExpressions(detailCols);
+
+    const req = new sql.Request(db);
+    req.input('detailId', sql.Int, detailId);
+
+    const res = await req.query(`
+      SELECT 
+        pd.DetailId,
+        pd.PeriodId,
+        pd.EmployeeId,
+        e.EmployeeCode,
+        e.FullName,
+        e.DepartmentId,
+        d.DepartmentName,
+        e.PositionId,
+        p.PositionName,
+        CAST(ISNULL(p.BaseSalaryMin, 0) AS FLOAT) AS BaseSalaryMin,
+        ISNULL(e.DependentsCount, 0) AS DependentsCount,
+        e.BankName,
+        e.BankAccountNumber,
+        e.TaxCode,
+        e.InsuranceBookNumber,
+        CAST(ISNULL(e.InsuranceSalary, 0) AS FLOAT) AS InsuranceSalary,
+        CAST(ISNULL(pd.ActualWorkDays, 0) AS FLOAT) AS ActualWorkDays,
+        CAST(ISNULL(pd.PaidLeaveDays, 0) AS FLOAT) AS PaidLeaveDays,
+        CAST(ISNULL(pd.UnpaidLeaveDays, 0) AS FLOAT) AS UnpaidLeaveDays,
+        CAST(ISNULL(pd.OvertimeHours, 0) AS FLOAT) AS OvertimeHours,
+        CAST(ISNULL(pd.BaseSalary, 0) AS FLOAT) AS BaseSalary,
+        CAST(ISNULL(pd.ActualBaseSalary, 0) AS FLOAT) AS ActualBaseSalary,
+        CAST(ISNULL(pd.TotalAllowance, 0) AS FLOAT) AS TotalAllowance,
+        CAST(ISNULL(pd.OvertimePay, 0) AS FLOAT) AS OvertimePay,
+        CAST(ISNULL(pd.TotalGrossSalary, 0) AS FLOAT) AS TotalGrossSalary,
+        CAST(ISNULL(pd.BhxhDeduction, 0) AS FLOAT) AS BhxhDeduction,
+        CAST(ISNULL(pd.BhytDeduction, 0) AS FLOAT) AS BhytDeduction,
+        CAST(ISNULL(pd.BhtnDeduction, 0) AS FLOAT) AS BhtnDeduction,
+        CAST(${taxExpr} AS FLOAT) AS PersonalTaxDeduction,
+        CAST((ISNULL(pd.BhxhDeduction, 0) + ISNULL(pd.BhytDeduction, 0) + ISNULL(pd.BhtnDeduction, 0)) AS FLOAT) AS TotalInsurance,
+        CAST((ISNULL(pd.BhxhDeduction, 0) + ISNULL(pd.BhytDeduction, 0) + ISNULL(pd.BhtnDeduction, 0) + (${taxExpr})) AS FLOAT) AS TotalDeductions,
+        CAST(${netExpr} AS FLOAT) AS NetSalary,
+        pp.PeriodCode,
+        pp.PeriodName,
+        CAST(ISNULL(pp.StandardWorkDays, 26) AS FLOAT) AS StandardWorkDays,
+        CAST(ISNULL(pp.IsLocked, 0) AS BIT) AS IsLocked
+      FROM tblPayrollDetail pd
+      INNER JOIN tblPayrollPeriod pp ON pd.PeriodId = pp.PeriodId
+      INNER JOIN tblEmployee e ON pd.EmployeeId = e.EmployeeId
+      LEFT JOIN tblDepartment d ON e.DepartmentId = d.DepartmentId
+      LEFT JOIN tblPosition p ON e.PositionId = p.PositionId
+      WHERE pd.DetailId = @detailId
+    `);
+
+    return res.recordset[0] || null;
+  }
+
+  static async syncPeriodTotals(transaction, periodId) {
+    const detailCols = await inspectTableColumns(transaction, 'tblPayrollDetail');
+    const { netExpr } = this.buildPayrollDetailSelectExpressions(detailCols);
+
+    const req = new sql.Request(transaction);
+    req.input('periodId', sql.Int, periodId);
+
+    const sumRes = await req.query(`
+      SELECT 
+        COALESCE(SUM(ISNULL(pd.TotalGrossSalary, 0)), 0) AS SumGross,
+        COALESCE(SUM(${netExpr}), 0) AS SumNet
+      FROM tblPayrollDetail pd
+      WHERE pd.PeriodId = @periodId
+    `);
+
+    const totalGrossPay = Number(sumRes.recordset[0]?.SumGross) || 0;
+    const totalNetPay = Number(sumRes.recordset[0]?.SumNet) || 0;
+
+    const updReq = new sql.Request(transaction);
+    updReq.input('periodId', sql.Int, periodId);
+    updReq.input('totalGross', sql.Decimal(18, 2), totalGrossPay);
+    updReq.input('totalNet', sql.Decimal(18, 2), totalNetPay);
+
+    await updReq.query(`
+      UPDATE tblPayrollPeriod
+      SET 
+        TotalGrossPay = @totalGross,
+        TotalNetPay = @totalNet
+      WHERE PeriodId = @periodId
+    `);
+
+    return { totalGrossPay, totalNetPay };
+  }
+
+  static async getDefaultAllowanceConfig(pool) {
+    try {
+      const compRes = await pool.request().query(`
+        SELECT ComponentType, DefaultAmount, IsTaxable
+        FROM tblSalaryComponent
+      `);
+      const allowanceComponents = (compRes.recordset || []).filter(
+        (c) => c.ComponentType && c.ComponentType.toLowerCase().includes('phụ cấp')
+      );
+      if (allowanceComponents.length > 0) {
+        const taxableAllowance = allowanceComponents
+          .filter((c) => c.IsTaxable)
+          .reduce((s, c) => s + (Number(c.DefaultAmount) || 0), 0);
+        const nonTaxableAllowance = allowanceComponents
+          .filter((c) => !c.IsTaxable)
+          .reduce((s, c) => s + (Number(c.DefaultAmount) || 0), 0);
+        return {
+          totalDefaultAllowance: taxableAllowance + nonTaxableAllowance,
+          nonTaxableAllowance
+        };
+      }
+    } catch {
+      // Nếu không có bảng tblSalaryComponent, dùng định mức ăn trưa mặc định 730.000đ
+    }
+    return { totalDefaultAllowance: 730000, nonTaxableAllowance: 730000 };
+  }
+
+  static async getCalculationSources(executor, { year, month }) {
+    const { startDate: monthStart, endDate: monthEnd } = getMonthDateRange(year, month);
+
+    const empReq = new sql.Request(executor);
+    empReq.input('monthStart', sql.Date, monthStart);
+    const empRes = await empReq.query(`
+      SELECT 
+        e.EmployeeId,
+        e.EmployeeCode,
+        e.FullName,
+        e.DepartmentId,
+        e.PositionId,
+        ISNULL(e.DependentsCount, 0) AS DependentsCount,
+        CAST(ISNULL(e.BaseSalary, 0) AS FLOAT) AS EmployeeBaseSalary,
+        CAST(ISNULL(e.InsuranceSalary, 0) AS FLOAT) AS InsuranceSalary,
+        CAST(ISNULL(p.BaseSalaryMin, 0) AS FLOAT) AS PositionBaseSalaryMin,
+        CAST(ISNULL(lc.AgreedSalary, 0) AS FLOAT) AS ContractAgreedSalary
+      FROM tblEmployee e
+      LEFT JOIN tblPosition p ON e.PositionId = p.PositionId
+      OUTER APPLY (
+        SELECT TOP 1 c.AgreedSalary
+        FROM tblContract c
+        WHERE c.EmployeeId = e.EmployeeId
+          AND (c.Status IS NULL OR c.Status NOT IN (N'Đã chấm dứt', N'Hết hạn', N'Từ chối', N'Hủy'))
+          AND (c.EndDate IS NULL OR c.EndDate >= @monthStart)
+        ORDER BY c.StartDate DESC, c.ContractId DESC
+      ) lc
+      WHERE e.WorkStatus IS NULL OR e.WorkStatus NOT IN (N'Đã nghỉ việc', N'Đã thôi việc', N'Nghỉ việc')
+      ORDER BY e.EmployeeId ASC
+    `);
+
+    let attendanceRows = [];
+    try {
+      const attReq = new sql.Request(executor);
+      attReq.input('monthStart', sql.Date, monthStart);
+      attReq.input('monthEnd', sql.Date, monthEnd);
+      const attRes = await attReq.query(`
+        SELECT 
+          EmployeeId,
+          AttendanceCode,
+          CAST(ISNULL(WorkCredit, 0) AS FLOAT) AS WorkCredit,
+          CAST(ISNULL(OvertimeHours, 0) AS FLOAT) AS OvertimeHours
+        FROM tblAttendance
+        WHERE AttendanceDate >= @monthStart AND AttendanceDate <= @monthEnd
+          AND (AttendanceCode IS NULL OR UPPER(TRIM(AttendanceCode)) <> 'SCHEDULED')
+      `);
+      attendanceRows = attRes.recordset || [];
+    } catch (err) {
+      console.warn('[PayrollModel.getCalculationSources] tblAttendance warning:', err.message);
+    }
+
+    let leaveRows = [];
+    try {
+      const leaveReq = new sql.Request(executor);
+      leaveReq.input('monthStart', sql.Date, monthStart);
+      leaveReq.input('monthEnd', sql.Date, monthEnd);
+      const leaveRes = await leaveReq.query(`
+        SELECT 
+          lr.EmployeeId,
+          CONVERT(varchar(10), lr.StartDate, 23) AS StartDate,
+          CONVERT(varchar(10), lr.EndDate, 23) AS EndDate,
+          CAST(ISNULL(lr.TotalDays, 0) AS FLOAT) AS TotalDays,
+          CAST(ISNULL(lt.IsPaid, 0) AS BIT) AS IsPaid
+        FROM tblLeaveRequest lr
+        INNER JOIN tblLeaveType lt ON lr.LeaveTypeId = lt.LeaveTypeId
+        WHERE UPPER(TRIM(lr.Status)) = 'APPROVED'
+          AND lr.StartDate <= @monthEnd
+          AND lr.EndDate >= @monthStart
+      `);
+      leaveRows = leaveRes.recordset || [];
+    } catch (err) {
+      console.warn('[PayrollModel.getCalculationSources] tblLeaveRequest warning:', err.message);
+    }
+
+    let overtimeRows = [];
+    try {
+      const otReq = new sql.Request(executor);
+      otReq.input('monthStart', sql.Date, monthStart);
+      otReq.input('monthEnd', sql.Date, monthEnd);
+      const otRes = await otReq.query(`
+        SELECT 
+          EmployeeId,
+          CAST(ISNULL(TotalHours, 0) AS FLOAT) AS TotalHours,
+          OvertimeRateType
+        FROM tblOvertimeRequest
+        WHERE UPPER(TRIM(Status)) = 'APPROVED'
+          AND OvertimeDate >= @monthStart
+          AND OvertimeDate <= @monthEnd
+      `);
+      overtimeRows = otRes.recordset || [];
+    } catch (err) {
+      console.warn('[PayrollModel.getCalculationSources] tblOvertimeRequest warning:', err.message);
+    }
+
+    return {
+      monthStart,
+      monthEnd,
+      employees: empRes.recordset || [],
+      attendanceRows,
+      leaveRows,
+      overtimeRows
+    };
+  }
+
+  static async getExistingAllowanceMap(periodId) {
+    const pool = await connectDb();
+    const res = await pool.request()
+      .input('periodId', sql.Int, periodId)
+      .query(`
+        SELECT EmployeeId, CAST(ISNULL(TotalAllowance, 0) AS FLOAT) AS TotalAllowance
+        FROM tblPayrollDetail
+        WHERE PeriodId = @periodId
+      `);
+    const map = new Map();
+    for (const r of res.recordset || []) {
+      map.set(r.EmployeeId, Number(r.TotalAllowance) || 0);
+    }
+    return map;
+  }
+
+  static async saveCalculatedDetails({ periodId, detailRows }) {
+    const pool = await connectDb();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const detailCols = await inspectTableColumns(transaction, 'tblPayrollDetail');
+      const period = await this.getPeriodById(periodId, transaction);
+      if (!period) {
+        throw new Error('Không tìm thấy kỳ lương cần tính!');
+      }
+      if (period.IsLocked) {
+        throw new Error(`Kỳ lương "${period.PeriodName}" đã bị khóa sổ, không thể tính toán lại!`);
+      }
+
+      const existingReq = new sql.Request(transaction);
+      existingReq.input('periodId', sql.Int, periodId);
+      const existingRes = await existingReq.query(`
+        SELECT DetailId, EmployeeId
+        FROM tblPayrollDetail
+        WHERE PeriodId = @periodId
+      `);
+      const existingMap = new Map();
+      for (const row of existingRes.recordset || []) {
+        existingMap.set(row.EmployeeId, row.DetailId);
+      }
+
+      for (const row of detailRows) {
+        const existingDetailId = existingMap.get(row.EmployeeId);
+        const req = new sql.Request(transaction);
+
+        req.input('ActualWorkDays', sql.Decimal(5, 1), row.ActualWorkDays);
+        req.input('PaidLeaveDays', sql.Decimal(5, 1), row.PaidLeaveDays);
+        req.input('UnpaidLeaveDays', sql.Decimal(5, 1), row.UnpaidLeaveDays);
+        req.input('OvertimeHours', sql.Decimal(6, 2), row.OvertimeHours);
+        req.input('BaseSalary', sql.Decimal(18, 2), row.BaseSalary);
+        req.input('ActualBaseSalary', sql.Decimal(18, 2), row.ActualBaseSalary);
+        req.input('TotalAllowance', sql.Decimal(18, 2), row.TotalAllowance);
+        req.input('OvertimePay', sql.Decimal(18, 2), row.OvertimePay);
+        req.input('TotalGrossSalary', sql.Decimal(18, 2), row.TotalGrossSalary);
+        req.input('BhxhDeduction', sql.Decimal(18, 2), row.BhxhDeduction);
+        req.input('BhytDeduction', sql.Decimal(18, 2), row.BhytDeduction);
+        req.input('BhtnDeduction', sql.Decimal(18, 2), row.BhtnDeduction);
+        req.input('PersonalTaxDeduction', sql.Decimal(18, 2), row.PersonalTaxDeduction);
+
+        if (existingDetailId) {
+          req.input('DetailId', sql.Int, existingDetailId);
+          const setClauses = [
+            'ActualWorkDays = @ActualWorkDays',
+            'PaidLeaveDays = @PaidLeaveDays',
+            'UnpaidLeaveDays = @UnpaidLeaveDays',
+            'OvertimeHours = @OvertimeHours',
+            'BaseSalary = @BaseSalary',
+            'ActualBaseSalary = @ActualBaseSalary',
+            'TotalAllowance = @TotalAllowance',
+            'OvertimePay = @OvertimePay',
+            'TotalGrossSalary = @TotalGrossSalary',
+            'BhxhDeduction = @BhxhDeduction',
+            'BhytDeduction = @BhytDeduction',
+            'BhtnDeduction = @BhtnDeduction',
+            'PersonalTaxDeduction = @PersonalTaxDeduction'
+          ];
+
+          if (detailCols.personalincometax && !detailCols.personalincometax.isComputed) {
+            req.input('PersonalIncomeTax', sql.Decimal(18, 2), row.PersonalTaxDeduction);
+            setClauses.push(`${detailCols.personalincometax.name} = @PersonalIncomeTax`);
+          }
+          if (detailCols.taxableincome && !detailCols.taxableincome.isComputed) {
+            req.input('TaxableIncome', sql.Decimal(18, 2), row.TaxableIncome || 0);
+            setClauses.push(`${detailCols.taxableincome.name} = @TaxableIncome`);
+          }
+          if (detailCols.dependenttaxdeduction && !detailCols.dependenttaxdeduction.isComputed) {
+            req.input('DependentTaxDeduction', sql.Decimal(18, 2), row.DependentTaxDeduction || 0);
+            setClauses.push(`${detailCols.dependenttaxdeduction.name} = @DependentTaxDeduction`);
+          }
+          if (detailCols.netsalary && !detailCols.netsalary.isComputed) {
+            req.input('NetSalary', sql.Decimal(18, 2), row.NetSalary);
+            setClauses.push(`${detailCols.netsalary.name} = @NetSalary`);
+          }
+          if (detailCols.paymentstatus && !detailCols.paymentstatus.isComputed) {
+            req.input('PaymentStatus', sql.NVarChar(50), 'Dự thảo');
+            setClauses.push(`${detailCols.paymentstatus.name} = @PaymentStatus`);
+          }
+          if (detailCols.updatedat && !detailCols.updatedat.isComputed) {
+            setClauses.push(`${detailCols.updatedat.name} = SYSDATETIME()`);
+          }
+
+          await req.query(`
+            UPDATE tblPayrollDetail
+            SET ${setClauses.join(', ')}
+            WHERE DetailId = @DetailId
+          `);
+        } else {
+          req.input('PeriodId', sql.Int, periodId);
+          req.input('EmployeeId', sql.Int, row.EmployeeId);
+          const colsArr = [
+            'PeriodId', 'EmployeeId', 'ActualWorkDays', 'PaidLeaveDays', 'UnpaidLeaveDays',
+            'OvertimeHours', 'BaseSalary', 'ActualBaseSalary', 'TotalAllowance', 'OvertimePay',
+            'TotalGrossSalary', 'BhxhDeduction', 'BhytDeduction', 'BhtnDeduction', 'PersonalTaxDeduction'
+          ];
+          const valsArr = [
+            '@PeriodId', '@EmployeeId', '@ActualWorkDays', '@PaidLeaveDays', '@UnpaidLeaveDays',
+            '@OvertimeHours', '@BaseSalary', '@ActualBaseSalary', '@TotalAllowance', '@OvertimePay',
+            '@TotalGrossSalary', '@BhxhDeduction', '@BhytDeduction', '@BhtnDeduction', '@PersonalTaxDeduction'
+          ];
+
+          if (detailCols.personalincometax && !detailCols.personalincometax.isComputed) {
+            req.input('PersonalIncomeTax', sql.Decimal(18, 2), row.PersonalTaxDeduction);
+            colsArr.push(detailCols.personalincometax.name);
+            valsArr.push('@PersonalIncomeTax');
+          }
+          if (detailCols.taxableincome && !detailCols.taxableincome.isComputed) {
+            req.input('TaxableIncome', sql.Decimal(18, 2), row.TaxableIncome || 0);
+            colsArr.push(detailCols.taxableincome.name);
+            valsArr.push('@TaxableIncome');
+          }
+          if (detailCols.dependenttaxdeduction && !detailCols.dependenttaxdeduction.isComputed) {
+            req.input('DependentTaxDeduction', sql.Decimal(18, 2), row.DependentTaxDeduction || 0);
+            colsArr.push(detailCols.dependenttaxdeduction.name);
+            valsArr.push('@DependentTaxDeduction');
+          }
+          if (detailCols.netsalary && !detailCols.netsalary.isComputed) {
+            req.input('NetSalary', sql.Decimal(18, 2), row.NetSalary);
+            colsArr.push(detailCols.netsalary.name);
+            valsArr.push('@NetSalary');
+          }
+          if (detailCols.paymentstatus && !detailCols.paymentstatus.isComputed) {
+            req.input('PaymentStatus', sql.NVarChar(50), 'Dự thảo');
+            colsArr.push(detailCols.paymentstatus.name);
+            valsArr.push('@PaymentStatus');
+          }
+
+          await req.query(`
+            INSERT INTO tblPayrollDetail (${colsArr.join(', ')})
+            VALUES (${valsArr.join(', ')})
+          `);
+        }
+      }
+
+      const totals = await this.syncPeriodTotals(transaction, periodId);
+      await transaction.commit();
+
+      const updatedPeriod = await this.getPeriodById(periodId, pool);
+      const updatedDetails = await this.getDetailsByPeriod({ periodId });
+
+      return {
+        period: updatedPeriod,
+        totals,
+        details: updatedDetails
+      };
+    } catch (err) {
+      await transaction.rollback();
+      throw err;
+    }
+  }
+
+  static async updateDetailAndSyncPeriod(detailId, payload) {
+    const pool = await connectDb();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const detailCols = await inspectTableColumns(transaction, 'tblPayrollDetail');
+
+      const curReq = new sql.Request(transaction);
+      curReq.input('detailId', sql.Int, detailId);
+      const curRes = await curReq.query(`
+        SELECT pd.DetailId, pd.PeriodId, CAST(ISNULL(pp.IsLocked, 0) AS BIT) AS IsLocked
+        FROM tblPayrollDetail pd
+        INNER JOIN tblPayrollPeriod pp ON pd.PeriodId = pp.PeriodId
+        WHERE pd.DetailId = @detailId
+      `);
+
+      const current = curRes.recordset[0];
+      if (!current) {
+        throw new Error('Không tìm thấy chi tiết thành phần lương của nhân viên!');
+      }
+      if (current.IsLocked) {
+        throw new Error('Kỳ lương này đã khóa sổ! Không thể chỉnh sửa dữ liệu.');
+      }
+
+      const updReq = new sql.Request(transaction);
+      updReq.input('DetailId', sql.Int, detailId);
+      updReq.input('ActualWorkDays', sql.Decimal(5, 1), payload.ActualWorkDays);
+      updReq.input('PaidLeaveDays', sql.Decimal(5, 1), payload.PaidLeaveDays);
+      updReq.input('UnpaidLeaveDays', sql.Decimal(5, 1), payload.UnpaidLeaveDays);
+      updReq.input('OvertimeHours', sql.Decimal(6, 2), payload.OvertimeHours);
+      updReq.input('BaseSalary', sql.Decimal(18, 2), payload.BaseSalary);
+      updReq.input('ActualBaseSalary', sql.Decimal(18, 2), payload.ActualBaseSalary);
+      updReq.input('TotalAllowance', sql.Decimal(18, 2), payload.TotalAllowance);
+      updReq.input('OvertimePay', sql.Decimal(18, 2), payload.OvertimePay);
+      updReq.input('TotalGrossSalary', sql.Decimal(18, 2), payload.TotalGrossSalary);
+      updReq.input('BhxhDeduction', sql.Decimal(18, 2), payload.BhxhDeduction);
+      updReq.input('BhytDeduction', sql.Decimal(18, 2), payload.BhytDeduction);
+      updReq.input('BhtnDeduction', sql.Decimal(18, 2), payload.BhtnDeduction);
+      updReq.input('PersonalTaxDeduction', sql.Decimal(18, 2), payload.PersonalTaxDeduction);
+
+      const setClauses = [
+        'ActualWorkDays = @ActualWorkDays',
+        'PaidLeaveDays = @PaidLeaveDays',
+        'UnpaidLeaveDays = @UnpaidLeaveDays',
+        'OvertimeHours = @OvertimeHours',
+        'BaseSalary = @BaseSalary',
+        'ActualBaseSalary = @ActualBaseSalary',
+        'TotalAllowance = @TotalAllowance',
+        'OvertimePay = @OvertimePay',
+        'TotalGrossSalary = @TotalGrossSalary',
+        'BhxhDeduction = @BhxhDeduction',
+        'BhytDeduction = @BhytDeduction',
+        'BhtnDeduction = @BhtnDeduction',
+        'PersonalTaxDeduction = @PersonalTaxDeduction'
+      ];
+
+      if (detailCols.personalincometax && !detailCols.personalincometax.isComputed) {
+        updReq.input('PersonalIncomeTax', sql.Decimal(18, 2), payload.PersonalTaxDeduction);
+        setClauses.push(`${detailCols.personalincometax.name} = @PersonalIncomeTax`);
+      }
+      if (detailCols.netsalary && !detailCols.netsalary.isComputed) {
+        updReq.input('NetSalary', sql.Decimal(18, 2), payload.NetSalary);
+        setClauses.push(`${detailCols.netsalary.name} = @NetSalary`);
+      }
+      if (detailCols.updatedat && !detailCols.updatedat.isComputed) {
+        setClauses.push(`${detailCols.updatedat.name} = SYSDATETIME()`);
+      }
+
+      await updReq.query(`
+        UPDATE tblPayrollDetail
+        SET ${setClauses.join(', ')}
+        WHERE DetailId = @DetailId
+      `);
+
+      await this.syncPeriodTotals(transaction, current.PeriodId);
+      await transaction.commit();
+
+      const updatedDetail = await this.getDetailById(detailId, pool);
+      const updatedPeriod = await this.getPeriodById(current.PeriodId, pool);
+
+      return {
+        detail: updatedDetail,
+        period: updatedPeriod
+      };
+    } catch (err) {
+      await transaction.rollback();
+      throw err;
+    }
+  }
+
+  static async setPeriodLockStatusById(periodId, isLocked, userId = null) {
+    const pool = await connectDb();
+    const periodCols = await inspectTableColumns(pool, 'tblPayrollPeriod');
+    const detailCols = await inspectTableColumns(pool, 'tblPayrollDetail');
+
+    const existing = await this.getPeriodById(periodId, pool);
+    if (!existing) {
+      throw new Error('Không tìm thấy kỳ lương!');
+    }
+
+    const nextLockState =
+      isLocked !== undefined && isLocked !== null
+        ? isLocked === true || isLocked === 1 || isLocked === 'true'
+          ? 1
+          : 0
+        : existing.IsLocked
+        ? 0
+        : 1;
+
+    const req = pool.request();
+    req.input('periodId', sql.Int, periodId);
+    req.input('isLocked', sql.Bit, nextLockState);
+    req.input('lockedBy', sql.Int, nextLockState === 1 ? userId || null : null);
+
+    const setClauses = ['IsLocked = @isLocked', 'LockedByUserId = @lockedBy'];
+    if (periodCols.lockedat && !periodCols.lockedat.isComputed) {
+      setClauses.push('LockedAt = CASE WHEN @isLocked = 1 THEN SYSDATETIME() ELSE NULL END');
+    }
+
+    await req.query(`
+      UPDATE tblPayrollPeriod
+      SET ${setClauses.join(', ')}
+      WHERE PeriodId = @periodId
+    `);
+
+    if (detailCols.paymentstatus && !detailCols.paymentstatus.isComputed) {
+      const detReq = pool.request();
+      detReq.input('periodId', sql.Int, periodId);
+      detReq.input('statusText', sql.NVarChar(50), nextLockState === 1 ? 'Đã chốt' : 'Dự thảo');
+      await detReq.query(`UPDATE tblPayrollDetail SET ${detailCols.paymentstatus.name} = @statusText WHERE PeriodId = @periodId`);
+    }
+
+    return await this.getPeriodById(periodId, pool);
+  }
+
+  static async deletePeriodById(periodId) {
+    const pool = await connectDb();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const existing = await this.getPeriodById(periodId, transaction);
+      if (!existing) {
+        const err = new Error('Không tìm thấy kỳ tính lương cần xóa!');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      if (existing.IsLocked) {
+        const err = new Error(
+          `Kỳ lương "[${existing.PeriodCode}] ${existing.PeriodName}" đang ở trạng thái Đã khóa sổ, vui lòng mở khóa trước khi xóa!`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const delDetailsReq = new sql.Request(transaction);
+      delDetailsReq.input('periodId', sql.Int, periodId);
+      const delDetailsRes = await delDetailsReq.query(`
+        DELETE FROM tblPayrollDetail
+        WHERE PeriodId = @periodId
+      `);
+
+      const delPeriodReq = new sql.Request(transaction);
+      delPeriodReq.input('periodId', sql.Int, periodId);
+      await delPeriodReq.query(`
+        DELETE FROM tblPayrollPeriod
+        WHERE PeriodId = @periodId
+      `);
+
+      await transaction.commit();
+
+      return {
+        PeriodId: existing.PeriodId,
+        PeriodCode: existing.PeriodCode,
+        PeriodName: existing.PeriodName,
+        deletedDetailsCount: delDetailsRes.rowsAffected?.[0] || 0
+      };
+    } catch (err) {
+      await transaction.rollback();
+      throw err;
+    }
+  }
+
+  static async getDepartments() {
+    const pool = await connectDb();
+    const res = await pool.request().query(`
+      SELECT DepartmentId, DepartmentName
+      FROM tblDepartment
+      ORDER BY DepartmentId ASC
+    `);
+    return res.recordset || [];
   }
 }
