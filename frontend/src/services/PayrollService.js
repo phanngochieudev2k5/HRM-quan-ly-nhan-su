@@ -86,8 +86,6 @@ export const PayrollService = {
     return res.data;
   },
 
-  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG ====================
-
   async createPeriod(payload) {
     return await ApiClient.post('/payroll/periods', payload);
   },
@@ -120,6 +118,16 @@ export const PayrollService = {
   async getDepartments() {
     const res = await ApiClient.get('/payroll/departments');
     return res.data || [];
+  },
+
+  async getReports({ year, period, departmentId } = {}) {
+    const query = new URLSearchParams();
+    if (year) query.append('year', year);
+    if (period) query.append('period', period);
+    if (departmentId && departmentId !== 'all') query.append('departmentId', departmentId);
+    const qs = query.toString();
+    const res = await ApiClient.get(qs ? `/payroll/reports?${qs}` : '/payroll/reports');
+    return res.data;
   }
 };
 

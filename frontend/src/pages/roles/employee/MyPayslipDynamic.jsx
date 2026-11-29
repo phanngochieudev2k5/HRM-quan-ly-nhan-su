@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Printer, HelpCircle, CheckCircle2, Send, X,
@@ -8,6 +8,7 @@ import AuthService from '../../../services/AuthService';
 import PayrollService from '../../../services/PayrollService';
 import EmptyState from '../../../components/common/EmptyState';
 import PayslipTemplate from '../../../components/common/PayslipTemplate';
+import { printPayslipElement } from '../../../utils/printPayslip';
 import '../../../styles/roles/employee/MyPayslipView.css';
 import '../../../styles/roles/finance/PayrollModalOverlay.css';
 
@@ -17,6 +18,7 @@ const DEFAULT_PERIOD = () => {
 };
 
 export default function MyPayslipDynamic({ role, user }) {
+  const payslipPrintRef = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -187,7 +189,10 @@ export default function MyPayslipDynamic({ role, user }) {
             <span>Làm mới</span>
           </button>
           {hasData && (
-            <button className="btn" onClick={() => window.print()}>
+            <button
+              className="btn"
+              onClick={() => printPayslipElement(payslipPrintRef.current, `Phieu_luong_${payslipRes?.slip?.EmployeeCode || 'ca_nhan'}_${selectedMonth}`)}
+            >
               <Printer size={15} />
               <span>In phiếu lương</span>
             </button>
@@ -328,12 +333,14 @@ export default function MyPayslipDynamic({ role, user }) {
               </span>
             </div>
           )}
-          <PayslipTemplate
-            slip={payslipRes.slip}
-            period={selectedMonth}
-            config={payslipRes.config}
-            isLocked={isLocked}
-          />
+          <div ref={payslipPrintRef}>
+            <PayslipTemplate
+              slip={payslipRes.slip}
+              period={selectedMonth}
+              config={payslipRes.config}
+              isLocked={isLocked}
+            />
+          </div>
         </div>
       )}
 

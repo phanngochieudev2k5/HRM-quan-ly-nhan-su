@@ -2,9 +2,6 @@ import { ShiftService } from '../../Services/ShiftService.js';
 import { sendSuccess, sendError } from '../../Utils/ResponseHelper.js';
 
 export class ShiftController {
-  /**
-   * GET /api/shifts
-   */
   static async getShifts(req, res) {
     try {
       const { isActive, shiftType, search, q } = req.query;
@@ -20,9 +17,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * POST /api/shifts
-   */
   static async createShift(req, res) {
     try {
       const shift = await ShiftService.createShift(req.body);
@@ -33,9 +27,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * PUT /api/shifts/:id
-   */
   static async updateShift(req, res) {
     try {
       const { id } = req.params;
@@ -47,9 +38,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * PATCH /api/shifts/:id/status
-   */
   static async toggleShiftStatus(req, res) {
     try {
       const { id } = req.params;
@@ -67,9 +55,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * GET /api/shifts/schedule?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&departmentId=...
-   */
   static async getSchedule(req, res) {
     try {
       const { startDate, endDate, departmentId, search, q } = req.query;
@@ -86,9 +71,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * POST /api/shifts/assign
-   */
   static async assignShifts(req, res) {
     try {
       const result = await ShiftService.assignShifts(req.body);
@@ -105,9 +87,6 @@ export class ShiftController {
     }
   }
 
-  /**
-   * DELETE /api/shifts/assign/:attendanceId
-   */
   static async removeAssignment(req, res) {
     try {
       const { attendanceId } = req.params;

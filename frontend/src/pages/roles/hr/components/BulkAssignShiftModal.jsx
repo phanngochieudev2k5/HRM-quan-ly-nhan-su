@@ -17,7 +17,7 @@ export default function BulkAssignShiftModal({
 }) {
   const activeShifts = useMemo(() => shifts.filter((s) => s.IsActive !== false), [shifts]);
 
-  const [mode, setMode] = useState('fixed'); // 'fixed' | 'rotating'
+  const [mode, setMode] = useState('fixed');
   const [deptFilter, setDeptFilter] = useState('all');
   const [empSearch, setEmpSearch] = useState('');
   const [selectedEmpIds, setSelectedEmpIds] = useState([]);
@@ -190,7 +190,6 @@ export default function BulkAssignShiftModal({
 
         <form onSubmit={handleSubmit}>
           <div className="modal-b" style={{ padding: '16px 20px', display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '18px' }}>
-            {/* Cột trái: Chọn nhân viên */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', background: '#f8fafc' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -281,7 +280,6 @@ export default function BulkAssignShiftModal({
               </div>
             </div>
 
-            {/* Cột phải: Thời gian & Quy tắc phân ca */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
                 <div style={{ fontWeight: 700, fontSize: '13px', color: '#0f172a', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>

@@ -39,30 +39,25 @@ export default function HrLeaveView() {
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // Bộ lọc
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Modal Xem chi tiết
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [selectedDetailReq, setSelectedDetailReq] = useState(null);
 
-  // Modal Phê duyệt trực tiếp
   const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [selectedApproveReq, setSelectedApproveReq] = useState(null);
   const [approveNote, setApproveNote] = useState('');
   const [approving, setApproving] = useState(false);
 
-  // Modal Từ chối trực tiếp
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedRejectReq, setSelectedRejectReq] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState('');
   const [rejecting, setRejecting] = useState(false);
 
-  // Tải danh mục phòng ban và loại phép
   const loadMetadata = async () => {
     try {
       const [deptRes, typeRes] = await Promise.all([
@@ -80,7 +75,6 @@ export default function HrLeaveView() {
     }
   };
 
-  // Tải toàn bộ danh sách đơn nghỉ phép công ty
   const loadAllRequests = async () => {
     try {
       setLoading(true);
@@ -117,13 +111,11 @@ export default function HrLeaveView() {
     loadAllRequests();
   };
 
-  // Mở modal chi tiết
   const handleOpenDetailModal = (req) => {
     setSelectedDetailReq(req);
     setDetailModalOpen(true);
   };
 
-  // Mở modal duyệt
   const handleOpenApproveModal = (req) => {
     setSelectedApproveReq(req);
     setApproveNote('');
@@ -131,7 +123,6 @@ export default function HrLeaveView() {
     setApproveModalOpen(true);
   };
 
-  // Xác nhận phê duyệt
   const handleConfirmApprove = async () => {
     if (!selectedApproveReq) return;
     try {
@@ -152,7 +143,6 @@ export default function HrLeaveView() {
     }
   };
 
-  // Duyệt trực tiếp ngay từ Modal Chi tiết
   const handleDirectApproveFromDetail = async () => {
     if (!selectedDetailReq) return;
     try {
@@ -173,7 +163,6 @@ export default function HrLeaveView() {
     }
   };
 
-  // Mở modal từ chối
   const handleOpenRejectModal = (req) => {
     setSelectedRejectReq(req);
     setRejectReason('');
@@ -182,7 +171,6 @@ export default function HrLeaveView() {
     setRejectModalOpen(true);
   };
 
-  // Xác nhận từ chối
   const handleConfirmReject = async () => {
     if (!selectedRejectReq) return;
     if (!rejectReason.trim()) {
@@ -210,7 +198,6 @@ export default function HrLeaveView() {
 
   return (
     <div className="hr-leave-container" style={{ padding: '20px', maxWidth: '1280px', margin: '0 auto' }}>
-      {/* Header */}
       <div className="ph" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -236,7 +223,6 @@ export default function HrLeaveView() {
         </button>
       </div>
 
-      {/* KPI Cards: Thống kê tổng quan */}
       <div className="grid c5" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '14px', marginBottom: '20px' }}>
         <StatCard
           title="TỔNG ĐƠN TOÀN CÔNG TY"
@@ -289,7 +275,6 @@ export default function HrLeaveView() {
         />
       </div>
 
-      {/* Bộ lọc nâng cao */}
       <div
         className="card"
         style={{
@@ -327,7 +312,6 @@ export default function HrLeaveView() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-          {/* Lọc theo Phòng ban */}
           <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Phòng ban</span>
             <select
@@ -345,7 +329,6 @@ export default function HrLeaveView() {
             </select>
           </label>
 
-          {/* Lọc theo Loại nghỉ phép */}
           <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Loại nghỉ phép</span>
             <select
@@ -363,7 +346,6 @@ export default function HrLeaveView() {
             </select>
           </label>
 
-          {/* Lọc theo Trạng thái */}
           <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Trạng thái</span>
             <select
@@ -382,7 +364,6 @@ export default function HrLeaveView() {
         </div>
       </div>
 
-      {/* Bảng danh sách toàn bộ đơn nghỉ */}
       <div className="card" style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
         <div style={{ padding: '12px 18px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
@@ -420,10 +401,11 @@ export default function HrLeaveView() {
                 </tr>
               ) : (
                 requests.map((req) => {
-                  const isPending = req.Status === 'Pending';
-                  const isApproved = req.Status === 'Approved';
-                  const isRejected = req.Status === 'Rejected';
-                  const isCancelled = req.Status === 'Cancelled';
+                  const st = String(req.Status || '').toUpperCase();
+                  const isPending = st === 'PENDING';
+                  const isApproved = st === 'APPROVED';
+                  const isRejected = st === 'REJECTED';
+                  const isCancelled = st === 'CANCELLED';
 
                   return (
                     <tr key={req.LeaveRequestId} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -495,7 +477,7 @@ export default function HrLeaveView() {
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 14px' }}>
+                      <td style={{ padding: '12px 14px', minWidth: '125px', whiteSpace: 'nowrap' }}>
                         {isPending && <StatusBadge status="PENDING" text="Chờ duyệt" />}
                         {isApproved && <StatusBadge status="APPROVED" text="Đã duyệt" />}
                         {isRejected && <StatusBadge status="REJECTED" text="Đã từ chối" />}
@@ -566,7 +548,6 @@ export default function HrLeaveView() {
         </div>
       </div>
 
-      {/* Modal Chi tiết đơn nghỉ phép */}
       {detailModalOpen && selectedDetailReq && (
         <div className="modal-wrap" onClick={() => setDetailModalOpen(false)} style={{ zIndex: 1100 }}>
           <div className="modal" style={{ maxWidth: '600px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
@@ -643,10 +624,10 @@ export default function HrLeaveView() {
                 <div>
                   <div style={{ fontSize: '11.5px', color: '#64748b' }}>Trạng thái hiện tại</div>
                   <div style={{ marginTop: '4px' }}>
-                    {selectedDetailReq.Status === 'Pending' && <StatusBadge status="PENDING" text="Chờ duyệt" />}
-                    {selectedDetailReq.Status === 'Approved' && <StatusBadge status="APPROVED" text="Đã duyệt" />}
-                    {selectedDetailReq.Status === 'Rejected' && <StatusBadge status="REJECTED" text="Đã từ chối" />}
-                    {selectedDetailReq.Status === 'Cancelled' && <span style={{ color: '#94a3b8' }}>Đã hủy</span>}
+                    {String(selectedDetailReq.Status || '').toUpperCase() === 'PENDING' && <StatusBadge status="PENDING" text="Chờ duyệt" />}
+                    {String(selectedDetailReq.Status || '').toUpperCase() === 'APPROVED' && <StatusBadge status="APPROVED" text="Đã duyệt" />}
+                    {String(selectedDetailReq.Status || '').toUpperCase() === 'REJECTED' && <StatusBadge status="REJECTED" text="Đã từ chối" />}
+                    {String(selectedDetailReq.Status || '').toUpperCase() === 'CANCELLED' && <span style={{ color: '#94a3b8' }}>Đã hủy</span>}
                   </div>
                 </div>
 
@@ -664,7 +645,6 @@ export default function HrLeaveView() {
                 </div>
               )}
 
-              {/* Thao tác duyệt trực tiếp cho HR khi đơn đang Pending */}
               {selectedDetailReq.Status === 'Pending' && (
                 <div style={{ marginTop: '8px', padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <label style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155' }}>
@@ -713,7 +693,6 @@ export default function HrLeaveView() {
         </div>
       )}
 
-      {/* Modal Phê duyệt */}
       <ConfirmModal
         isOpen={approveModalOpen}
         onClose={() => !approving && setApproveModalOpen(false)}
@@ -763,7 +742,6 @@ export default function HrLeaveView() {
         </div>
       </ConfirmModal>
 
-      {/* Modal Từ chối */}
       <ConfirmModal
         isOpen={rejectModalOpen}
         onClose={() => !rejecting && setRejectModalOpen(false)}

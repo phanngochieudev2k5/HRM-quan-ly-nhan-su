@@ -1,6 +1,5 @@
 import { connectDb, sql } from '../Config/DbConfig.js';
 
-// Danh mục loại nghỉ phép chuẩn theo cơ sở dữ liệu thực tế (tblLeaveType)
 const DEFAULT_LEAVE_TYPES = [
   { LeaveTypeId: 1, TypeCode: 'ANNUAL', TypeName: 'Nghỉ phép năm', IsPaid: true },
   { LeaveTypeId: 2, TypeCode: 'SICK', TypeName: 'Nghỉ ốm đau', IsPaid: false },
@@ -9,20 +8,15 @@ const DEFAULT_LEAVE_TYPES = [
 ];
 
 export class LeaveModel {
-  /**
-   * Lấy danh sách danh mục loại nghỉ phép (Đúng chuẩn schema tblLeaveType)
-   */
   static async getLeaveTypes() {
     try {
       const pool = await connectDb();
 
-      // Kiểm tra xem bảng có tồn tại không
       const tableCheck = await pool.request().query(`
         SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'tblLeaveType'
       `);
 
       if (tableCheck.recordset.length === 0) {
-        // Tự động tạo bảng nếu chưa có
         await pool.request().query(`
           CREATE TABLE tblLeaveType (
             LeaveTypeId INT IDENTITY(1,1) PRIMARY KEY,
@@ -38,7 +32,6 @@ export class LeaveModel {
           ('UNPAID', N'Nghỉ việc riêng không hưởng lương', 0);
         `);
       } else {
-        // Nếu bảng đã có nhưng đang rỗng thì nạp dữ liệu chuẩn
         await pool.request().query(`
           IF NOT EXISTS (SELECT 1 FROM tblLeaveType)
           BEGIN
@@ -51,7 +44,6 @@ export class LeaveModel {
         `);
       }
 
-      // Truy vấn danh mục chuẩn theo các cột: LeaveTypeId, TypeCode, TypeName, IsPaid
       const result = await pool.request().query(`
         SELECT 
           LeaveTypeId,
@@ -69,13 +61,9 @@ export class LeaveModel {
       console.error('[LeaveModel.getLeaveTypes] DB Error:', err.message);
     }
 
-    // Fallback đảm bảo không bao giờ trả về mảng rỗng
     return DEFAULT_LEAVE_TYPES;
   }
 
-  /**
-   * Lấy thông tin chi tiết loại nghỉ phép theo ID
-   */
   static async getLeaveTypeById(id) {
     try {
       const pool = await connectDb();
@@ -95,17 +83,12 @@ export class LeaveModel {
       console.error('[LeaveModel.getLeaveTypeById] DB Error:', err.message);
     }
 
-    // Fallback
     return DEFAULT_LEAVE_TYPES.find((t) => t.LeaveTypeId === parseInt(id, 10)) || DEFAULT_LEAVE_TYPES[0];
   }
 
-  /**
-   * Lấy thông tin hạn mức và thống kê ngày phép của nhân viên
-   */
   static async getQuota(employeeId, year = new Date().getFullYear()) {
     const pool = await connectDb();
 
-    // 1. Lấy thông tin nhân viên (ngày vào làm, chức vụ, phòng ban)
     const empRes = await pool.request()
       .input('empId', sql.Int, employeeId)
       .query(`
@@ -123,7 +106,6 @@ export class LeaveModel {
       `);
     const employee = empRes.recordset[0] || null;
 
-    // 2. Thống kê ngày phép năm theo các trạng thái trong năm hiện tại
     const quotaRes = await pool.request()
       .input('empId', sql.Int, employeeId)
       .input('year', sql.Int, parseInt(year, 10))
@@ -148,7 +130,6 @@ export class LeaveModel {
       UsedOtherDays: 0
     };
 
-    // Chuẩn tiêu chuẩn: 12 ngày phép năm + thâm niên (cứ 5 năm làm việc thêm 1 ngày phép theo BLLĐ)
     let standardAnnualQuota = 12.0;
     if (employee && employee.JoinDate) {
       const joinY = new Date(employee.JoinDate).getFullYear();
@@ -177,9 +158,6 @@ export class LeaveModel {
     };
   }
 
-  /**
-   * Kiểm tra trùng lặp khoảng thời gian nghỉ của nhân viên
-   */
   static async checkOverlap(employeeId, startDate, endDate, excludeId = null) {
     const pool = await connectDb();
     const req = pool.request()
@@ -213,9 +191,6 @@ export class LeaveModel {
     return res.recordset[0] || null;
   }
 
-  /**
-   * Tự động sinh mã đơn theo định dạng: LR-YYYYMM-XXX (VD: LR-202611-001)
-   */
   static async generateRequestCode() {
     const pool = await connectDb();
     const now = new Date();
@@ -235,9 +210,6 @@ export class LeaveModel {
     return `${prefix}${String(seq).padStart(3, '0')}`;
   }
 
-  /**
-   * Tạo đơn xin nghỉ phép mới
-   */
   static async createLeaveRequest({
     requestCode,
     employeeId,
@@ -249,6 +221,42 @@ export class LeaveModel {
     handoverToEmployeeId = null
   }) {
     const pool = await connectDb();
+
+    let approverId = null;
+    try {
+      const mgrLookup = await pool.request()
+        .input('eid', sql.Int, employeeId)
+        .query(`
+          SELECT TOP 1
+            COALESCE(
+              e.ManagerId,
+              d.ManagerEmployeeId,
+              (
+                SELECT TOP 1 m.EmployeeId 
+                FROM tblEmployee m 
+                JOIN tblUser u ON m.UserId = u.UserId 
+                JOIN tblRole r ON u.RoleId = r.RoleId 
+                WHERE m.DepartmentId = e.DepartmentId AND r.RoleCode = 'Manager' AND m.EmployeeId <> e.EmployeeId
+              ),
+              (
+                SELECT TOP 1 m.EmployeeId 
+                FROM tblEmployee m 
+                JOIN tblUser u ON m.UserId = u.UserId 
+                JOIN tblRole r ON u.RoleId = r.RoleId 
+                WHERE r.RoleCode = 'Manager' AND m.EmployeeId <> e.EmployeeId
+              )
+            ) AS ApproverId
+          FROM tblEmployee e
+          LEFT JOIN tblDepartment d ON e.DepartmentId = d.DepartmentId
+          WHERE e.EmployeeId = @eid
+        `);
+      if (mgrLookup.recordset && mgrLookup.recordset.length > 0 && mgrLookup.recordset[0].ApproverId) {
+        approverId = mgrLookup.recordset[0].ApproverId;
+      }
+    } catch (err) {
+      console.warn('[createLeaveRequest] Approver lookup error:', err.message);
+    }
+
     const res = await pool.request()
       .input('code', sql.VarChar(50), requestCode)
       .input('empId', sql.Int, employeeId)
@@ -258,6 +266,7 @@ export class LeaveModel {
       .input('days', sql.Decimal(5, 1), totalDays)
       .input('reason', sql.NVarChar(500), reason)
       .input('handoverId', sql.Int, handoverToEmployeeId || null)
+      .input('approverId', sql.Int, approverId || null)
       .query(`
         INSERT INTO tblLeaveRequest (
           RequestCode,
@@ -268,6 +277,7 @@ export class LeaveModel {
           TotalDays,
           Reason,
           HandoverToEmployeeId,
+          ApproverEmployeeId,
           Status,
           CreatedAt,
           UpdatedAt
@@ -282,6 +292,7 @@ export class LeaveModel {
           @days,
           @reason,
           @handoverId,
+          @approverId,
           'Pending',
           SYSDATETIME(),
           SYSDATETIME()
@@ -292,9 +303,6 @@ export class LeaveModel {
     return await this.getLeaveRequestById(createdId);
   }
 
-  /**
-   * Lấy chi tiết đơn nghỉ phép kèm thông tin liên kết đầy đủ
-   */
   static async getLeaveRequestById(id) {
     const pool = await connectDb();
     const res = await pool.request()
@@ -344,9 +352,6 @@ export class LeaveModel {
     return res.recordset[0] || null;
   }
 
-  /**
-   * Lấy lịch sử đơn xin nghỉ phép của nhân viên cá nhân (Employee - US-23)
-   */
   static async getMyRequests(employeeId, year = null) {
     const pool = await connectDb();
     const req = pool.request().input('empId', sql.Int, employeeId);
@@ -393,23 +398,90 @@ export class LeaveModel {
     return res.recordset || [];
   }
 
-  /**
-   * Lấy danh sách đơn xin nghỉ phép của nhân viên cấp dưới trực thuộc quản lý (Manager - US-17)
-   */
-  static async getTeamRequests(managerEmployeeId, status = 'ALL', search = '') {
+  static async getTeamRequests(arg1, arg2, arg3) {
+    let managerEmployeeId = null;
+    let userId = null;
+    let userRole = null;
+    let status = 'ALL';
+    let search = '';
+
+    if (typeof arg1 === 'object' && arg1 !== null) {
+      managerEmployeeId = arg1.managerId || arg1.managerEmployeeId;
+      userId = arg1.userId;
+      userRole = arg1.userRole;
+      status = arg1.status || 'ALL';
+      search = arg1.search || '';
+    } else {
+      managerEmployeeId = arg1;
+      status = arg2 || 'ALL';
+      search = arg3 || '';
+    }
+
     const pool = await connectDb();
-    const req = pool.request().input('mgrId', sql.Int, managerEmployeeId);
+    const req = pool.request();
 
-    const conditions = ['(e.ManagerId = @mgrId OR lr.ApproverEmployeeId = @mgrId)'];
+    let mgrEmpId = managerEmployeeId ? parseInt(managerEmployeeId, 10) : null;
+    let mgrDeptId = null;
 
-    if (status && status !== 'ALL') {
+    try {
+      const mgrQuery = pool.request();
+      let queryStr = `SELECT TOP 1 e.EmployeeId, e.DepartmentId, e.FullName FROM tblEmployee e WHERE `;
+      if (mgrEmpId && userId) {
+        mgrQuery.input('mId', sql.Int, mgrEmpId);
+        mgrQuery.input('uId', sql.Int, userId);
+        queryStr += `e.EmployeeId = @mId OR e.UserId = @uId`;
+      } else if (mgrEmpId) {
+        mgrQuery.input('mId', sql.Int, mgrEmpId);
+        queryStr += `e.EmployeeId = @mId`;
+      } else if (userId) {
+        mgrQuery.input('uId', sql.Int, userId);
+        queryStr += `e.UserId = @uId`;
+      } else {
+        queryStr = null;
+      }
+
+      if (queryStr) {
+        const mgrRes = await mgrQuery.query(queryStr);
+        if (mgrRes.recordset && mgrRes.recordset.length > 0) {
+          mgrEmpId = mgrRes.recordset[0].EmployeeId;
+          mgrDeptId = mgrRes.recordset[0].DepartmentId;
+        }
+      }
+    } catch (err) {
+      console.warn('[LeaveModel.getTeamRequests] Query manager error:', err.message);
+    }
+
+    const conditions = [];
+
+    if (userRole === 'Admin') {
+      if (mgrDeptId) {
+        req.input('mgrDeptId', sql.Int, mgrDeptId);
+        conditions.push(`(e.DepartmentId = @mgrDeptId OR 1=1)`);
+      } else {
+        conditions.push('1=1');
+      }
+    } else if (mgrEmpId) {
+      req.input('mgrEmpId', sql.Int, mgrEmpId);
+      req.input('mgrDeptId', sql.Int, mgrDeptId || 0);
+
+      conditions.push(`(
+        e.ManagerId = @mgrEmpId
+        OR (e.DepartmentId = @mgrDeptId AND e.EmployeeId <> @mgrEmpId)
+        OR lr.ApproverEmployeeId = @mgrEmpId
+        OR e.DepartmentId IN (SELECT DepartmentId FROM tblDepartment WHERE ManagerEmployeeId = @mgrEmpId)
+      )`);
+    } else {
+      conditions.push('1=1');
+    }
+
+    if (status && status !== 'ALL' && status !== 'all') {
       req.input('status', sql.NVarChar(50), status);
-      conditions.push('lr.Status = @status');
+      conditions.push(`UPPER(TRIM(lr.Status)) = UPPER(TRIM(@status))`);
     }
 
     if (search && search.trim()) {
       req.input('search', sql.NVarChar(100), `%${search.trim()}%`);
-      conditions.push('(e.FullName LIKE @search OR e.EmployeeCode LIKE @search OR lr.RequestCode LIKE @search)');
+      conditions.push('(e.FullName LIKE @search OR e.EmployeeCode LIKE @search OR lr.RequestCode LIKE @search OR lr.Reason LIKE @search)');
     }
 
     const res = await req.query(`
@@ -449,16 +521,13 @@ export class LeaveModel {
       LEFT JOIN tblEmployee a ON lr.ApproverEmployeeId = a.EmployeeId
       WHERE ${conditions.join(' AND ')}
       ORDER BY 
-        CASE WHEN lr.Status = 'Pending' THEN 0 ELSE 1 END ASC,
+        CASE WHEN UPPER(TRIM(lr.Status)) = 'PENDING' THEN 0 ELSE 1 END ASC,
         lr.CreatedAt DESC
     `);
 
     return res.recordset || [];
   }
 
-  /**
-   * Lấy toàn bộ đơn nghỉ phép toàn công ty (HR - US-12)
-   */
   static async getAllRequests({ departmentId = 'ALL', leaveTypeId = 'ALL', status = 'ALL', search = '' } = {}) {
     const pool = await connectDb();
     const req = pool.request();
@@ -526,7 +595,6 @@ export class LeaveModel {
         lr.CreatedAt DESC
     `);
 
-    // Thống kê tổng hợp số liệu
     const statsRes = await pool.request().query(`
       SELECT
         COUNT(*) AS TotalRequests,
@@ -560,9 +628,6 @@ export class LeaveModel {
     };
   }
 
-  /**
-   * Hủy đơn xin nghỉ phép (chỉ khi đang ở trạng thái 'Pending')
-   */
   static async cancelRequest(requestId, employeeId) {
     const pool = await connectDb();
     const req = pool.request()
@@ -579,7 +644,7 @@ export class LeaveModel {
     if (current.EmployeeId !== employeeId) {
       throw new Error('Bạn không có quyền hủy đơn nghỉ phép của nhân viên khác!');
     }
-    if (current.Status !== 'Pending') {
+    if (String(current.Status).toUpperCase() !== 'PENDING') {
       throw new Error(`Đơn nghỉ phép đang ở trạng thái "${current.Status}", không thể hủy!`);
     }
 
@@ -594,16 +659,12 @@ export class LeaveModel {
     return await this.getLeaveRequestById(requestId);
   }
 
-  /**
-   * Phê duyệt đơn xin nghỉ phép & Tự động đồng bộ sang bảng tblAttendance (Transaction an toàn)
-   */
   static async approveRequest(requestId, approverEmployeeId, responseNote = '') {
     const pool = await connectDb();
     const transaction = new sql.Transaction(pool);
     await transaction.begin();
 
     try {
-      // 1. Kiểm tra đơn
       const checkReq = new sql.Request(transaction);
       checkReq.input('id', sql.Int, requestId);
       const leaveRes = await checkReq.query(`
@@ -629,11 +690,10 @@ export class LeaveModel {
       if (!leave) {
         throw new Error('Không tìm thấy đơn xin nghỉ phép cần duyệt!');
       }
-      if (leave.Status !== 'Pending') {
+      if (String(leave.Status).toUpperCase() !== 'PENDING') {
         throw new Error(`Đơn nghỉ phép này đã được xử lý trước đó (trạng thái: "${leave.Status}")!`);
       }
 
-      // 2. Cập nhật trạng thái đơn thành 'Approved'
       const updateReq = new sql.Request(transaction);
       updateReq.input('id', sql.Int, requestId);
       updateReq.input('approverId', sql.Int, approverEmployeeId);
@@ -649,15 +709,21 @@ export class LeaveModel {
         WHERE LeaveRequestId = @id
       `);
 
-      // 3. Đồng bộ sang bảng tblAttendance cho từng ngày trong khoảng [StartDate, EndDate]
-      // Lưu ý: Cột AttendanceCode trong tblAttendance có kiểu VARCHAR(10) nên mã tối đa 10 ký tự
-      // 'LEAVE_PAID': 10 ký tự (phép có lương), 'LEAVE_UNP': 9 ký tự (phép không lương)
-      const attendanceCode = (leave.IsPaid ? 'LEAVE_PAID' : 'LEAVE_UNP').slice(0, 10);
+      let attendanceCode = 'P';
+      const typeCode = String(leave.TypeCode || '').toUpperCase();
+      if (typeCode === 'SICK' || typeCode === 'OM') {
+        attendanceCode = 'O';
+      } else if (typeCode === 'MATERNITY' || typeCode === 'TS') {
+        attendanceCode = 'TS';
+      } else if (typeCode === 'UNPAID' || !leave.IsPaid) {
+        attendanceCode = 'KP';
+      } else {
+        attendanceCode = 'P';
+      }
       const isHalfDay = parseFloat(leave.TotalDays) === 0.5;
       const workCredit = leave.IsPaid ? (isHalfDay ? 0.5 : 1.0) : 0.0;
       const attNote = `Nghỉ phép: ${leave.TypeName} (${leave.RequestCode})`.slice(0, 255);
 
-      // Tìm ca làm việc hợp lệ vì cột ShiftId trong tblAttendance bắt buộc NOT NULL
       let assignedShiftId = null;
       try {
         const shiftLookupReq = new sql.Request(transaction);
@@ -689,7 +755,6 @@ export class LeaveModel {
         console.warn('[approveRequest] Không thể tự động tìm ca làm việc:', errShift.message);
       }
 
-      // Giá trị mặc định dự phòng tối thiểu nếu chưa có ca nào
       if (!assignedShiftId) {
         assignedShiftId = 1;
       }
@@ -772,9 +837,6 @@ export class LeaveModel {
     }
   }
 
-  /**
-   * Từ chối đơn xin nghỉ phép
-   */
   static async rejectRequest(requestId, approverEmployeeId, responseNote = '') {
     const pool = await connectDb();
     const req = pool.request()
@@ -790,7 +852,7 @@ export class LeaveModel {
     if (!current) {
       throw new Error('Không tìm thấy đơn xin nghỉ phép cần xử lý!');
     }
-    if (current.Status !== 'Pending') {
+    if (String(current.Status).toUpperCase() !== 'PENDING') {
       throw new Error(`Đơn nghỉ phép này đã được xử lý trước đó (trạng thái: "${current.Status}")!`);
     }
 
@@ -807,9 +869,6 @@ export class LeaveModel {
     return await this.getLeaveRequestById(requestId);
   }
 
-  /**
-   * Lấy danh sách đồng nghiệp để chọn người nhận bàn giao công việc
-   */
   static async getColleagues(excludeEmployeeId = null, departmentId = null) {
     try {
       const pool = await connectDb();

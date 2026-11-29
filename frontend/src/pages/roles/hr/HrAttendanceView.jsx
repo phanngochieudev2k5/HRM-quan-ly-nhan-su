@@ -298,9 +298,22 @@ export default function HrAttendanceView({ subModule = 'matrix', employee, onBac
                         {daysArray.map(day => {
                           const dayVal = empAtt.days ? empAtt.days[day] : null;
                           const rawCode = typeof dayVal === 'string' ? dayVal : dayVal?.code || '';
-                          const code = rawCode === 'MUON' ? 'M' : (rawCode === 'SCHEDULED' ? 'PC' : rawCode);
+                          let code = rawCode;
+                          const upper = String(rawCode || '').trim().toUpperCase();
+                          if (upper === 'MUON') code = 'M';
+                          else if (upper === 'SCHEDULED') code = 'PC';
+                          else if (upper === 'LEAVE_PAID' || upper === 'ANNUAL' || upper === 'LEAVE_ANNUAL' || upper === 'P') code = 'P';
+                          else if (upper === 'LEAVE_UNP' || upper === 'LEAVE_UNPAID' || upper === 'UNPAID' || upper === 'KP') code = 'KP';
+                          else if (upper === 'LEAVE_SICK' || upper === 'SICK' || upper === 'OM' || upper === 'O' || upper === 'Ô') code = 'O';
+                          else if (upper === 'LEAVE_MATERNITY' || upper === 'MATERNITY' || upper === 'TS') code = 'TS';
+                          else if (upper.startsWith('LEAVE')) code = (dayVal?.credit > 0 ? 'P' : 'KP');
+
                           const c = ATTENDANCE_CODES[code];
                           const info = getDayInfo(day);
+                          const isLeaveCode = code === 'P' || code === 'KP' || code === 'O' || code === 'TS';
+                          const cellTitle = dayVal?.timeIn
+                            ? `Vào: ${dayVal.timeIn} | Ra: ${dayVal.timeOut || 'Đang làm việc'}${dayVal.lateMinutes > 0 ? ` (Muộn ${dayVal.lateMinutes}p)` : ''}${dayVal.earlyMinutes > 0 ? ` (Sớm ${dayVal.earlyMinutes}p)` : ''}${dayVal.credit !== undefined ? ` · ${dayVal.credit} công` : ''}`
+                            : (isLeaveCode ? (c ? c.label : 'Nghỉ phép') : (code === 'PC' ? 'Đã phân ca làm việc' : undefined));
 
                           return (
                             <td
@@ -310,7 +323,7 @@ export default function HrAttendanceView({ subModule = 'matrix', employee, onBac
                                 background: c ? c.bg : undefined,
                                 color: c ? c.c : undefined
                               }}
-                              title={dayVal?.timeIn ? `Vào: ${dayVal.timeIn} | Ra: ${dayVal.timeOut || 'Đang làm việc'}${dayVal.lateMinutes > 0 ? ` (Muộn ${dayVal.lateMinutes}p)` : ''}${dayVal.earlyMinutes > 0 ? ` (Sớm ${dayVal.earlyMinutes}p)` : ''}${dayVal.credit !== undefined ? ` · ${dayVal.credit} công` : ''}` : (code === 'PC' ? 'Đã phân ca làm việc' : undefined)}
+                              title={cellTitle}
                             >
                               {code}
                             </td>

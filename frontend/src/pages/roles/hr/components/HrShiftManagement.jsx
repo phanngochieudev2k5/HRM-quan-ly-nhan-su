@@ -6,7 +6,7 @@ import ShiftConfigManager from './ShiftConfigManager';
 import Toast from './Toast';
 
 export default function HrShiftManagement() {
-  const [subTab, setSubTab] = useState('schedule'); // 'schedule' (mặc định) | 'config'
+  const [subTab, setSubTab] = useState('schedule');
   const [shifts, setShifts] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [allEmployees, setAllEmployees] = useState([]);
@@ -48,7 +48,6 @@ export default function HrShiftManagement() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Sub-navigation 2 khu vực chức năng chính */}
       <div
         style={{
           display: 'flex',

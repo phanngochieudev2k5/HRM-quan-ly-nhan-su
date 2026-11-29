@@ -228,6 +228,10 @@ table.attendance-matrix-table td.day-cell {
   max-width: 30px;
   font-weight: 700;
   font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 table.attendance-matrix-table th.day-col.weekend {

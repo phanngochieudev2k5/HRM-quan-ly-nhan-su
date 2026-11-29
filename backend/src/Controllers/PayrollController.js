@@ -253,11 +253,6 @@ export class PayrollController {
     }
   }
 
-  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG ====================
-
-  /**
-   * POST /api/payroll/periods
-   */
   static async createPeriod(req, res) {
     try {
       const created = await PayrollService.createPeriod(req.body || {});
@@ -375,6 +370,19 @@ export class PayrollController {
     } catch (error) {
       console.error('[PayrollController.getDepartments]', error);
       return sendError(res, error.message || 'Lỗi lấy danh sách phòng ban', 500);
+    }
+  }
+
+  static async getReports(req, res) {
+    try {
+      const year = req.query.year || null;
+      const periodCode = req.query.period || null;
+      const departmentId = req.query.departmentId || null;
+      const data = await PayrollModel.getPayrollReports({ year, periodCode, departmentId });
+      return sendSuccess(res, data, 'Tải dữ liệu báo cáo lương, thuế TNCN và ngân hàng thành công!');
+    } catch (error) {
+      console.error('[PayrollController.getReports]', error);
+      return sendError(res, error.message || 'Lỗi tải báo cáo lương', 500);
     }
   }
 }

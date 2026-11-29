@@ -5,9 +5,6 @@ import { connectDb, sql } from '../Config/DbConfig.js';
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * Chuyển đổi chuỗi giờ HH:mm sang số phút tính từ 00:00
- */
 export const parseTimeToMinutes = (timeStr) => {
   if (!timeStr || typeof timeStr !== 'string') return null;
   const match = timeStr.trim().match(TIME_REGEX);
@@ -15,10 +12,6 @@ export const parseTimeToMinutes = (timeStr) => {
   return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
 };
 
-/**
- * Tính toán tổng thời gian ca, thời gian nghỉ giữa ca và số giờ công chuẩn
- * Hỗ trợ ca đêm qua ngày hôm sau (VD: 22:00 - 06:00)
- */
 export const calculateShiftMetrics = (startTime, endTime, breakStartTime, breakEndTime) => {
   const startMin = parseTimeToMinutes(startTime);
   const endMin = parseTimeToMinutes(endTime);
@@ -57,16 +50,10 @@ export const calculateShiftMetrics = (startTime, endTime, breakStartTime, breakE
   };
 };
 
-/**
- * Quy đổi một thời điểm bất kỳ sang offset phút tính từ StartTime (xử lý ca qua đêm)
- */
 const offsetFromShiftStart = (timeMin, startMin) => {
   return timeMin >= startMin ? timeMin - startMin : 1440 - startMin + timeMin;
 };
 
-/**
- * Tạo mảng các ngày YYYY-MM-DD từ startDate đến endDate
- */
 const expandDateRange = (startDate, endDate, excludeWeekends = false) => {
   const dates = [];
   const current = new Date(`${startDate}T00:00:00`);
@@ -77,7 +64,7 @@ const expandDateRange = (startDate, endDate, excludeWeekends = false) => {
   }
 
   while (current <= end) {
-    const dayOfWeek = current.getDay(); // 0 = CN, 6 = T7
+    const dayOfWeek = current.getDay();
     if (!excludeWeekends || (dayOfWeek !== 0 && dayOfWeek !== 6)) {
       const y = current.getFullYear();
       const m = String(current.getMonth() + 1).padStart(2, '0');
@@ -89,9 +76,6 @@ const expandDateRange = (startDate, endDate, excludeWeekends = false) => {
   return dates;
 };
 
-/**
- * Tính số tuần chênh lệch tính theo Thứ 2 đầu tuần (ISO week start)
- */
 const getMondayTimestamp = (dateStr) => {
   const d = new Date(`${dateStr}T00:00:00`);
   const day = d.getDay();
@@ -123,9 +107,6 @@ const enrichShift = (shift) => {
 };
 
 export class ShiftService {
-  /**
-   * Validate dữ liệu tạo/cập nhật ca làm việc
-   */
   static validateShiftPayload(payload) {
     const {
       ShiftCode,
@@ -258,7 +239,6 @@ export class ShiftService {
       search
     });
 
-    // Bổ sung TotalWorkHours cho từng phân ca trong ma trận
     const employees = schedule.employees.map((emp) => {
       const enrichedAssignments = {};
       for (const [dateKey, cell] of Object.entries(emp.assignments)) {
@@ -286,11 +266,7 @@ export class ShiftService {
     };
   }
 
-  /**
-   * Phân ca hàng loạt & Xoay ca tự động theo tuần
-   */
   static async assignShifts(payload) {
-    // Trường hợp 1: Client gửi trực tiếp mảng assignments [{ EmployeeId, AttendanceDate, ShiftId }]
     if (Array.isArray(payload.assignments) && payload.assignments.length > 0) {
       for (const item of payload.assignments) {
         if (!item.EmployeeId || !item.ShiftId || !DATE_REGEX.test(item.AttendanceDate || '')) {
@@ -300,7 +276,6 @@ export class ShiftService {
       return await ShiftScheduleModel.bulkAssign(payload.assignments);
     }
 
-    // Trường hợp 2: Phân ca hàng loạt theo danh sách EmployeeId[] (hoặc DepartmentId) và Dates[] / [startDate..endDate]
     let employeeIds = Array.isArray(payload.employeeIds)
       ? payload.employeeIds.map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id))
       : [];
@@ -367,7 +342,6 @@ export class ShiftService {
         throw createHttpError('Chế độ xoay ca cần ít nhất 2 ca làm việc để luân chuyển theo tuần!', 400);
       }
 
-      // Kiểm tra các ShiftId tồn tại
       const allShifts = await ShiftModel.getAll();
       const validIds = new Set(allShifts.map((s) => s.ShiftId));
       for (const sId of rotationShiftIds) {

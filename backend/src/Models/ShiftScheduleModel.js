@@ -1,10 +1,6 @@
 import { connectDb, sql } from '../Config/DbConfig.js';
 
 export class ShiftScheduleModel {
-  /**
-   * Lấy dữ liệu ma trận phân ca trong khoảng ngày [startDate, endDate]
-   * Kết hợp danh sách nhân viên (tblEmployee + tblDepartment) và lịch phân ca (tblAttendance + tblShift)
-   */
   static async getSchedule({ startDate, endDate, departmentId, search } = {}) {
     const pool = await connectDb();
     const empReq = pool.request();
@@ -109,11 +105,6 @@ export class ShiftScheduleModel {
     };
   }
 
-  /**
-   * Phân ca hàng loạt (UPSERT trong SQL Transaction)
-   * Nếu nhân viên đã có bản ghi tại AttendanceDate -> UPDATE ShiftId
-   * Nếu chưa có -> INSERT bản ghi mới với TimeIn/TimeOut/WorkCredit = NULL và AttendanceCode = 'SCHEDULED'
-   */
   static async bulkAssign(items = []) {
     const pool = await connectDb();
     const transaction = new sql.Transaction(pool);
@@ -187,9 +178,6 @@ export class ShiftScheduleModel {
     }
   }
 
-  /**
-   * Lấy bản ghi phân ca theo AttendanceId
-   */
   static async getAssignmentById(attendanceId) {
     const pool = await connectDb();
     const request = pool.request();
@@ -211,9 +199,6 @@ export class ShiftScheduleModel {
     return result.recordset[0] || null;
   }
 
-  /**
-   * Xóa lịch phân ca theo AttendanceId (chỉ cho phép khi TimeIn IS NULL)
-   */
   static async removeAssignment(attendanceId) {
     const pool = await connectDb();
     const request = pool.request();

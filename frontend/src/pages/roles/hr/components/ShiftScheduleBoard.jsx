@@ -19,7 +19,7 @@ export default function ShiftScheduleBoard({
   allEmployees = [],
   showToast
 }) {
-  const [viewMode, setViewMode] = useState('week'); // 'week' | 'month'
+  const [viewMode, setViewMode] = useState('week');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [deptFilter, setDeptFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -28,7 +28,7 @@ export default function ShiftScheduleBoard({
   const [loading, setLoading] = useState(false);
 
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
-  const [cellEditor, setCellEditor] = useState(null); // { emp, dayMeta, existing }
+  const [cellEditor, setCellEditor] = useState(null);
   const [cellSaving, setCellSaving] = useState(false);
 
   const periodDays = useMemo(
@@ -148,10 +148,8 @@ export default function ShiftScheduleBoard({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {/* Thanh công cụ lọc & điều hướng thời gian */}
       <div className="tbl-card" style={{ padding: '14px 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-          {/* Chế độ xem Tuần / Tháng + Điều hướng */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <div className="shift-mode-switch">
               <button
@@ -198,7 +196,6 @@ export default function ShiftScheduleBoard({
             </div>
           </div>
 
-          {/* Bộ lọc phòng ban, tìm kiếm & Phân ca hàng loạt */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <div className="search" style={{ minWidth: '200px' }}>
               <Search size={14} />
@@ -245,7 +242,6 @@ export default function ShiftScheduleBoard({
           </div>
         </div>
 
-        {/* Thanh chú thích ca làm việc (Shift Legend) */}
         <div
           style={{
             display: 'flex',
@@ -291,7 +287,6 @@ export default function ShiftScheduleBoard({
         </div>
       </div>
 
-      {/* Bảng Ma Trận Phân Ca */}
       <div className="attendance-matrix-wrapper" style={{ maxHeight: 'calc(100vh - 340px)' }}>
         <table className="attendance-matrix-table shift-matrix-table">
           <thead>
@@ -408,7 +403,6 @@ export default function ShiftScheduleBoard({
         </table>
       </div>
 
-      {/* Modal nhanh chỉnh sửa/xóa ca cho 1 ô cụ thể */}
       {cellEditor && (
         <div className="modal-wrap" onClick={() => setCellEditor(null)} style={{ zIndex: 1150 }}>
           <div className="modal" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
@@ -510,7 +504,6 @@ export default function ShiftScheduleBoard({
         </div>
       )}
 
-      {/* Modal Phân Ca Hàng Loạt & Xoay Ca */}
       <BulkAssignShiftModal
         isOpen={isBulkModalOpen}
         onClose={() => setIsBulkModalOpen(false)}

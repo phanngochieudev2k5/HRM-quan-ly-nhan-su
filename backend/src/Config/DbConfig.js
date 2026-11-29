@@ -4,7 +4,7 @@ dotenv.config();
 
 const connectionString =
     process.env.DB_CONNECTION_STRING ||
-    'Driver={ODBC Driver 17 for SQL Server};Server=.\\SQLEXPRESS;Database=HRM_Enterprise_DB;Trusted_Connection=yes;TrustServerCertificate=yes;';
+    'Driver={ODBC Driver 17 for SQL Server};Server=CODER\\SQLEXPRESS01;Database=HRM_Enterprise_DB;Trusted_Connection=yes;TrustServerCertificate=yes;';
 
 let pool = null;
 
@@ -224,7 +224,6 @@ export const connectDb = async () => {
                         ALTER TABLE tblAttendance ALTER COLUMN AttendanceCode VARCHAR(20) NULL;
                     END
 
-                    -- Migration cho Phân hệ Tăng ca / Làm thêm giờ (Overtime Management)
                     IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblOvertimeRequest')
                     BEGIN
                         CREATE TABLE tblOvertimeRequest (
@@ -264,7 +263,6 @@ export const connectDb = async () => {
                             ALTER TABLE tblOvertimeRequest ADD UpdatedAt DATETIME2 DEFAULT SYSDATETIME();
                     END
 
-                    -- Migration an toàn cho Phân hệ Quản lý thành phần lương (US-27)
                     IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblPayrollPeriod')
                     BEGIN
                         CREATE TABLE tblPayrollPeriod (
@@ -300,6 +298,70 @@ export const connectDb = async () => {
                             PersonalTaxDeduction DECIMAL(18, 2) NOT NULL DEFAULT 0
                         );
                     END
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblPayrollAdjustment')
+                    BEGIN
+                        CREATE TABLE tblPayrollAdjustment (
+                            AdjustmentId INT IDENTITY(1,1) PRIMARY KEY,
+                            PeriodCode VARCHAR(10) NOT NULL,
+                            EmployeeId INT NOT NULL,
+                            ManualWorkDays DECIMAL(5,2) NULL,
+                            BonusAmount DECIMAL(18,2) DEFAULT 0,
+                            AdvanceAmount DECIMAL(18,2) DEFAULT 0,
+                            OtherDeduction DECIMAL(18,2) DEFAULT 0,
+                            Note NVARCHAR(500) NULL,
+                            UpdatedAt DATETIME2 DEFAULT SYSDATETIME(),
+                            CONSTRAINT UQ_PayrollAdj_Period_Emp UNIQUE (PeriodCode, EmployeeId)
+                        );
+                    END
+
+                    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tblPayrollFeedback')
+                    BEGIN
+                        CREATE TABLE tblPayrollFeedback (
+                            FeedbackId INT IDENTITY(1,1) PRIMARY KEY,
+                            PeriodCode VARCHAR(10) NOT NULL,
+                            EmployeeId INT NOT NULL,
+                            UserId INT NULL,
+                            Content NVARCHAR(1000) NOT NULL,
+                            Status NVARCHAR(30) DEFAULT N'Chờ xử lý',
+                            AccountantReply NVARCHAR(1000) NULL,
+                            HandledByUserId INT NULL,
+                            HandledAt DATETIME2 NULL,
+                            CreatedAt DATETIME2 DEFAULT SYSDATETIME()
+                        );
+                    END
+
+                    UPDATE lr
+                    SET lr.ApproverEmployeeId = COALESCE(
+                        e.ManagerId,
+                        d.ManagerEmployeeId,
+                        (
+                            SELECT TOP 1 m.EmployeeId 
+                            FROM tblEmployee m 
+                            JOIN tblUser u ON m.UserId = u.UserId 
+                            JOIN tblRole r ON u.RoleId = r.RoleId 
+                            WHERE m.DepartmentId = e.DepartmentId AND r.RoleCode = 'Manager' AND m.EmployeeId <> e.EmployeeId
+                        ),
+                        (
+                            SELECT TOP 1 m.EmployeeId 
+                            FROM tblEmployee m 
+                            JOIN tblUser u ON m.UserId = u.UserId 
+                            JOIN tblRole r ON u.RoleId = r.RoleId 
+                            WHERE r.RoleCode = 'Manager' AND m.EmployeeId <> e.EmployeeId
+                        )
+                    )
+                    FROM tblLeaveRequest lr
+                    JOIN tblEmployee e ON lr.EmployeeId = e.EmployeeId
+                    LEFT JOIN tblDepartment d ON e.DepartmentId = d.DepartmentId
+                    WHERE lr.ApproverEmployeeId IS NULL;
+
+                    UPDATE tblAttendance
+                    SET AttendanceCode = 'P'
+                    WHERE AttendanceCode LIKE 'LEAVE_PAID%' OR AttendanceCode = 'ANNUAL';
+
+                    UPDATE tblAttendance
+                    SET AttendanceCode = 'KP'
+                    WHERE AttendanceCode LIKE 'LEAVE_UNP%' OR AttendanceCode = 'UNPAID';
                 `);
             } catch (migrationErr) {
                 console.warn(

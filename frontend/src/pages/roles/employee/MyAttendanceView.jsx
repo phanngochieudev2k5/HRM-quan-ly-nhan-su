@@ -168,7 +168,7 @@ export default function MyAttendanceView() {
 
       const isLeave = r.AttendanceCode && (
         r.AttendanceCode.startsWith('LEAVE') ||
-        ['NP', 'KL', 'OM', 'TS', 'ANNUAL', 'SICK', 'MATERNITY', 'UNPAID'].includes(r.AttendanceCode)
+        ['P', 'KP', 'O', 'Ô', 'NP', 'KL', 'OM', 'TS', 'ANNUAL', 'SICK', 'MATERNITY', 'UNPAID'].includes(r.AttendanceCode)
       );
 
       if (isLeave) {

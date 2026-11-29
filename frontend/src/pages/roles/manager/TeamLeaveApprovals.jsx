@@ -23,22 +23,18 @@ export default function TeamLeaveApprovals() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Modal Phê duyệt
   const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [selectedApproveReq, setSelectedApproveReq] = useState(null);
   const [approveNote, setApproveNote] = useState('');
   const [approving, setApproving] = useState(false);
 
-  // Modal Từ chối
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedRejectReq, setSelectedRejectReq] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState('');
   const [rejecting, setRejecting] = useState(false);
 
-  // Tải danh sách đơn nghỉ của nhóm
   const loadTeamRequests = async () => {
-    if (!managerId) return;
     try {
       setLoading(true);
       const res = await LeaveService.getTeamRequests(managerId, statusFilter, searchTerm);
@@ -56,29 +52,25 @@ export default function TeamLeaveApprovals() {
     loadTeamRequests();
   }, [managerId, statusFilter]);
 
-  // Tìm kiếm debounce hoặc khi submit
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     loadTeamRequests();
   };
 
-  // Thống kê nhanh theo các trạng thái
   const stats = useMemo(() => {
     const total = requests.length;
-    const pending = requests.filter((r) => r.Status === 'Pending').length;
-    const approved = requests.filter((r) => r.Status === 'Approved').length;
-    const rejected = requests.filter((r) => r.Status === 'Rejected').length;
+    const pending = requests.filter((r) => String(r.Status || '').toUpperCase() === 'PENDING').length;
+    const approved = requests.filter((r) => String(r.Status || '').toUpperCase() === 'APPROVED').length;
+    const rejected = requests.filter((r) => String(r.Status || '').toUpperCase() === 'REJECTED').length;
     return { total, pending, approved, rejected };
   }, [requests]);
 
-  // Mở modal phê duyệt
   const handleOpenApproveModal = (req) => {
     setSelectedApproveReq(req);
     setApproveNote('');
     setApproveModalOpen(true);
   };
 
-  // Xác nhận phê duyệt đơn
   const handleConfirmApprove = async () => {
     if (!selectedApproveReq) return;
     try {
@@ -98,7 +90,6 @@ export default function TeamLeaveApprovals() {
     }
   };
 
-  // Mở modal từ chối
   const handleOpenRejectModal = (req) => {
     setSelectedRejectReq(req);
     setRejectReason('');
@@ -106,7 +97,6 @@ export default function TeamLeaveApprovals() {
     setRejectModalOpen(true);
   };
 
-  // Xác nhận từ chối đơn
   const handleConfirmReject = async () => {
     if (!selectedRejectReq) return;
     if (!rejectReason.trim()) {
@@ -131,7 +121,6 @@ export default function TeamLeaveApprovals() {
     }
   };
 
-  // Lọc tìm kiếm client-side nếu search được gõ
   const filteredRequests = useMemo(() => {
     if (!searchTerm.trim()) return requests;
     const q = searchTerm.toLowerCase();
@@ -147,14 +136,12 @@ export default function TeamLeaveApprovals() {
 
   return (
     <div className="team-leave-container" style={{ padding: '20px', maxWidth: '1280px', margin: '0 auto' }}>
-      {/* Page Header */}
       <PageHeader
         breadcrumb="Quản lý Nhóm / Phê duyệt Nghỉ phép"
         title="Phê duyệt Đơn Nghỉ phép của Nhóm"
         subtitle="Xét duyệt hoặc từ chối kế hoạch nghỉ việc riêng, nghỉ ốm, nghỉ phép năm của các thành viên trực thuộc"
       />
 
-      {/* KPI Stat Cards */}
       <div className="grid c4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', margin: '20px 0' }}>
         <StatCard
           title="TỔNG SỐ ĐƠN CỦA NHÓM"
@@ -197,7 +184,6 @@ export default function TeamLeaveApprovals() {
         />
       </div>
 
-      {/* Bộ lọc và Tìm kiếm */}
       <div
         className="card"
         style={{
@@ -223,7 +209,7 @@ export default function TeamLeaveApprovals() {
             const count =
               tab.key === 'ALL'
                 ? requests.length
-                : requests.filter((r) => r.Status === tab.key).length;
+                : requests.filter((r) => String(r.Status || '').toUpperCase() === tab.key.toUpperCase()).length;
             return (
               <button
                 key={tab.key}
@@ -266,7 +252,6 @@ export default function TeamLeaveApprovals() {
         </form>
       </div>
 
-      {/* Bảng danh sách đơn phê duyệt */}
       <div className="card" style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
         <div className="tbl-wrap" style={{ overflowX: 'auto' }}>
           <table className="tbl" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
@@ -299,9 +284,10 @@ export default function TeamLeaveApprovals() {
                 </tr>
               ) : (
                 filteredRequests.map((req) => {
-                  const isPending = req.Status === 'Pending';
-                  const isApproved = req.Status === 'Approved';
-                  const isRejected = req.Status === 'Rejected';
+                  const st = String(req.Status || '').toUpperCase();
+                  const isPending = st === 'PENDING';
+                  const isApproved = st === 'APPROVED';
+                  const isRejected = st === 'REJECTED';
 
                   return (
                     <tr key={req.LeaveRequestId} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -375,17 +361,17 @@ export default function TeamLeaveApprovals() {
                       </td>
 
                       <td style={{ padding: '12px 14px', maxWidth: '240px' }}>
-                        <div style={{ color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={req.Reason}>
+                        <div style={{ color: '#334155', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }} title={req.Reason}>
                           {req.Reason}
                         </div>
                         {req.ResponseNote && (
-                          <div style={{ fontSize: '11.5px', color: '#dc2626', marginTop: '2px', fontStyle: 'italic' }}>
+                          <div style={{ fontSize: '11.5px', color: '#dc2626', marginTop: '2px', fontStyle: 'italic', wordBreak: 'break-word' }}>
                             Phản hồi: {req.ResponseNote}
                           </div>
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 14px' }}>
+                      <td style={{ padding: '12px 14px', minWidth: '125px', whiteSpace: 'nowrap' }}>
                         {isPending && <StatusBadge status="PENDING" text="Chờ duyệt" />}
                         {isApproved && <StatusBadge status="APPROVED" text="Đã duyệt" />}
                         {isRejected && <StatusBadge status="REJECTED" text="Đã từ chối" />}
@@ -449,7 +435,6 @@ export default function TeamLeaveApprovals() {
         </div>
       </div>
 
-      {/* Modal Phê duyệt đơn */}
       <ConfirmModal
         isOpen={approveModalOpen}
         onClose={() => !approving && setApproveModalOpen(false)}
@@ -510,7 +495,6 @@ export default function TeamLeaveApprovals() {
         </div>
       </ConfirmModal>
 
-      {/* Modal Từ chối đơn */}
       <ConfirmModal
         isOpen={rejectModalOpen}
         onClose={() => !rejecting && setRejectModalOpen(false)}

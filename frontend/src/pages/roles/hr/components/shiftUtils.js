@@ -1,6 +1,3 @@
-/**
- * Tiện ích xử lý thời gian ca làm việc, ca đêm qua ngày hôm sau và màu sắc hiển thị
- */
 
 export const SHIFT_TYPE_META = {
   Administrative: {
@@ -29,9 +26,6 @@ export const SHIFT_TYPE_META = {
   }
 };
 
-/**
- * Chuẩn hóa nhãn và màu sắc theo ShiftType (hỗ trợ cả dữ liệu tiếng Việt legacy trong CSDL)
- */
 export const getShiftVisual = (shiftType, startTime = '') => {
   if (shiftType === 'Night' || shiftType === 'Ca đêm' || (startTime && startTime >= '20:00')) {
     return SHIFT_TYPE_META.Night;
@@ -62,9 +56,6 @@ export const parseTimeToMinutes = (timeStr) => {
   return h * 60 + m;
 };
 
-/**
- * Tính toán tổng thời lượng, thời gian nghỉ giữa ca và giờ công thực tế (hỗ trợ ca đêm qua ngày)
- */
 export const computeShiftMetrics = (startTime, endTime, breakStartTime, breakEndTime) => {
   const startMin = parseTimeToMinutes(startTime);
   const endMin = parseTimeToMinutes(endTime);
@@ -107,9 +98,6 @@ export const addDays = (dateObj, days) => {
   return copy;
 };
 
-/**
- * Lấy Thứ 2 đầu tuần của một ngày bất kỳ
- */
 export const getStartOfWeek = (dateObj) => {
   const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
   const day = d.getDay();
@@ -118,9 +106,6 @@ export const getStartOfWeek = (dateObj) => {
   return d;
 };
 
-/**
- * Sinh danh sách ngày trong tuần (7 ngày) hoặc trong tháng (28-31 ngày)
- */
 export const getPeriodDays = (anchorDate, viewMode) => {
   const days = [];
   if (viewMode === 'month') {

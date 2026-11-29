@@ -46,10 +46,10 @@ router.get('/logs', async (req, res) => {
     const { connectDb } = await import('../Config/DbConfig.js');
     const pool = await connectDb();
     const result = await pool.request().query(`
-      SELECT TOP 50 l.LogId as id, l.Action as action, l.TableName as target,
-             l.IpAddress as ip, l.Description as details,
+      SELECT TOP 50 l.LogId as id, l.Action as action, l.Status as target,
+             l.IpAddress as ip, l.Details as details,
              CONVERT(varchar, l.CreatedAt, 120) as timestamp,
-             COALESCE(u.Username, 'SYSTEM') as user
+             COALESCE(u.Username, 'SYSTEM') as [user]
       FROM tblAuditLog l
       LEFT JOIN tblUser u ON l.UserId = u.UserId
       ORDER BY l.LogId DESC

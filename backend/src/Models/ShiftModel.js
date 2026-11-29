@@ -1,8 +1,5 @@
 import { connectDb, sql } from '../Config/DbConfig.js';
 
-/**
- * Chuẩn hóa chuỗi giờ HH:mm hoặc HH:mm:ss thành HH:mm:ss để cast sang kiểu TIME của SQL Server
- */
 const normalizeTimeString = (val) => {
   if (val === undefined || val === null) return null;
   const trimmed = String(val).trim();
@@ -13,9 +10,6 @@ const normalizeTimeString = (val) => {
 };
 
 export class ShiftModel {
-  /**
-   * Lấy danh sách tất cả các ca làm việc từ tblShift
-   */
   static async getAll({ isActive, shiftType, search } = {}) {
     const pool = await connectDb();
     const request = pool.request();
@@ -56,9 +50,6 @@ export class ShiftModel {
     return result.recordset;
   }
 
-  /**
-   * Lấy chi tiết ca làm việc theo ShiftId
-   */
   static async getById(shiftId) {
     const pool = await connectDb();
     const request = pool.request();
@@ -82,9 +73,6 @@ export class ShiftModel {
     return result.recordset[0] || null;
   }
 
-  /**
-   * Kiểm tra trùng mã ca ShiftCode
-   */
   static async getByCode(shiftCode, excludeShiftId = null) {
     const pool = await connectDb();
     const request = pool.request();
@@ -100,9 +88,6 @@ export class ShiftModel {
     return result.recordset[0] || null;
   }
 
-  /**
-   * Tạo mới loại ca làm việc trong tblShift
-   */
   static async create({
     ShiftCode,
     ShiftName,
@@ -146,9 +131,6 @@ export class ShiftModel {
     return await this.getById(insertedId);
   }
 
-  /**
-   * Cập nhật thông tin ca làm việc
-   */
   static async update(shiftId, {
     ShiftCode,
     ShiftName,
@@ -189,9 +171,6 @@ export class ShiftModel {
     return await this.getById(shiftId);
   }
 
-  /**
-   * Bật/tắt trạng thái IsActive của ca làm việc
-   */
   static async updateStatus(shiftId, isActive) {
     const pool = await connectDb();
     const request = pool.request();

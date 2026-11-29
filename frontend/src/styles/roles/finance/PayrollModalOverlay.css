@@ -94,3 +94,32 @@
   background: #f8fafc;
   border-top: 1px solid #e2e8f0;
 }
+
+@media print {
+  .payslip-modal-overlay {
+    position: static !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .payslip-modal {
+    max-width: 100% !important;
+    max-height: none !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+
+  .payslip-modal-header,
+  .payslip-modal-footer {
+    display: none !important;
+  }
+
+  .payslip-modal-body {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+}

@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   FileSpreadsheet, Printer, Search, CheckCircle2, Lock, Unlock,
   Eye, X, RefreshCw, Settings, Save, AlertTriangle, Calendar, MessageSquare
 } from 'lucide-react';
 import PayrollService from '../../../services/PayrollService';
 import PayslipTemplate from '../../../components/common/PayslipTemplate';
+import { printPayslipElement } from '../../../utils/printPayslip';
 import '../../../styles/roles/finance/PayrollCalculationView.css';
 import '../../../styles/roles/finance/PayrollModalOverlay.css';
 
@@ -14,6 +15,7 @@ const DEFAULT_PERIOD = () => {
 };
 
 export default function PayrollCalculationDynamic() {
+  const payslipPrintRef = useRef(null);
   const [period, setPeriod] = useState(DEFAULT_PERIOD);
   const [deptFilter, setDeptFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -953,15 +955,21 @@ export default function PayrollCalculationDynamic() {
               </button>
             </div>
             <div className="payslip-modal-body" style={{ overflowY: 'auto', padding: '24px 28px' }}>
-              <PayslipTemplate
-                slip={viewingSlip}
-                period={period}
-                config={payrollData.config}
-                isLocked={isLocked}
-              />
+              <div ref={payslipPrintRef}>
+                <PayslipTemplate
+                  slip={viewingSlip}
+                  period={period}
+                  config={payrollData.config}
+                  isLocked={isLocked}
+                />
+              </div>
             </div>
             <div className="payslip-modal-footer">
-              <button type="button" className="btn" onClick={() => window.print()}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => printPayslipElement(payslipPrintRef.current, `Phieu_luong_${viewingSlip.EmployeeCode}_${period}`)}
+              >
                 <Printer size={15} />
                 <span>In phiếu lương</span>
               </button>

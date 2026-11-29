@@ -226,10 +226,10 @@ export class PayrollModel {
       OUTER APPLY (
         SELECT TOP 1 AgreedSalary, ContractNumber, Status
         FROM tblContract c2
-        WHERE c2.EmployeeId = e.EmployeeId AND c2.Status = N'Hiệu lực'
+        WHERE c2.EmployeeId = e.EmployeeId AND c2.Status IN (N'Hiệu lực', N'Sắp hết hạn', N'Đang hiệu lực')
         ORDER BY c2.StartDate DESC, c2.ContractId DESC
       ) c
-      WHERE ISNULL(e.WorkStatus, N'Đang làm việc') NOT IN (N'Đã nghỉ việc', N'Thôi việc')
+      WHERE ISNULL(e.WorkStatus, N'Đang làm việc') NOT IN (N'Đã nghỉ việc', N'Thôi việc', N'Đã thôi việc', N'Nghỉ việc')
       ORDER BY e.EmployeeCode ASC
     `);
     const employees = empRes.recordset || [];
@@ -328,7 +328,7 @@ export class PayrollModel {
 
     const eligibleEmployees = (existingPeriod && existingPeriod.IsLocked)
       ? employees.filter(e => Boolean(lockedDetailMap[e.EmployeeId]))
-      : employees.filter(e => Boolean(e.ActiveContractNumber));
+      : employees.filter(e => Boolean(e.ActiveContractNumber) || Number(e.BaseSalary) > 0);
 
     const rows = eligibleEmployees.map(emp => {
       const att = attMap[emp.EmployeeId] || { records: 0, workCredit: 0, attOtHours: 0 };
@@ -847,8 +847,6 @@ export class PayrollModel {
       `);
     return res.recordset[0] || null;
   }
-
-  // ==================== US-27: QUẢN LÝ THÀNH PHẦN LƯƠNG & KỲ LƯƠNG ====================
 
   static async getPeriodById(periodId, executor = null) {
     const db = executor || (await connectDb());
@@ -1634,5 +1632,289 @@ export class PayrollModel {
       ORDER BY DepartmentId ASC
     `);
     return res.recordset || [];
+  }
+
+  static async getPayrollReports({ year, periodCode, departmentId } = {}) {
+    const pool = await connectDb();
+    await ensurePayrollAuxTables(pool);
+
+    const { config } = await this.getFormulaConfig();
+    const nldRate = (Number(config.bhxhNLD) || 8) + (Number(config.bhytNLD) || 1.5) + (Number(config.bhtnNLD) || 1);
+    const dnRate = (Number(config.bhxhDN) || 17.5) + (Number(config.bhytDN) || 3) + (Number(config.bhtnDN) || 1) + (Number(config.kpcdDN) || 2);
+
+    const periodsRes = await pool.request().query(`
+      SELECT PeriodId, PeriodCode, PeriodName, StandardWorkDays, TotalGrossPay, TotalNetPay, IsLocked,
+             CONVERT(varchar, LockedAt, 120) AS LockedAt
+      FROM tblPayrollPeriod
+      ORDER BY PeriodCode DESC
+    `);
+    const allPeriods = periodsRes.recordset || [];
+
+    const deptRes = await pool.request().query(`
+      SELECT DepartmentId, DepartmentCode, DepartmentName
+      FROM tblDepartment
+      ORDER BY DepartmentName ASC
+    `);
+    const departments = deptRes.recordset || [];
+
+    const availableYearsSet = new Set();
+    allPeriods.forEach((p) => {
+      if (p.PeriodCode && p.PeriodCode.includes('-')) {
+        availableYearsSet.add(p.PeriodCode.split('-')[0]);
+      }
+    });
+    const currentYear = String(new Date().getFullYear());
+    availableYearsSet.add(currentYear);
+    const availableYears = Array.from(availableYearsSet).sort((a, b) => Number(b) - Number(a));
+
+    const targetYear = year ? String(year) : (allPeriods[0]?.PeriodCode?.split('-')[0] || currentYear);
+
+    const deptFilterId = departmentId && departmentId !== 'all' ? Number(departmentId) : null;
+
+    const monthlyReq = pool.request()
+      .input('YearPrefix', sql.VarChar(10), `${targetYear}-%`);
+    let deptJoinFilter = '';
+    if (deptFilterId) {
+      monthlyReq.input('DeptId', sql.Int, deptFilterId);
+      deptJoinFilter = 'AND e.DepartmentId = @DeptId';
+    }
+
+    const monthlyRes = await monthlyReq.query(`
+      SELECT
+        p.PeriodId,
+        p.PeriodCode,
+        p.PeriodName,
+        p.IsLocked,
+        COUNT(d.EmployeeId) AS EmpCount,
+        ISNULL(SUM(d.TotalGrossSalary), 0) AS TotalGross,
+        ISNULL(SUM(d.TaxableIncome), 0) AS TotalTaxableIncome,
+        ISNULL(SUM(d.BhxhDeduction + d.BhytDeduction + d.BhtnDeduction), 0) AS TotalBhNld,
+        ISNULL(SUM(d.PersonalIncomeTax), 0) AS TotalTax,
+        ISNULL(SUM(d.NetSalary), 0) AS TotalNet,
+        ISNULL(SUM(ISNULL(e.InsuranceSalary, 0)), 0) AS TotalInsuranceBase
+      FROM tblPayrollPeriod p
+      LEFT JOIN tblPayrollDetail d ON p.PeriodId = d.PeriodId
+      LEFT JOIN tblEmployee e ON d.EmployeeId = e.EmployeeId
+      WHERE p.PeriodCode LIKE @YearPrefix ${deptJoinFilter}
+      GROUP BY p.PeriodId, p.PeriodCode, p.PeriodName, p.IsLocked
+      ORDER BY p.PeriodCode ASC
+    `);
+
+    const monthlyReport = (monthlyRes.recordset || []).map((m) => {
+      const totalGross = Number(m.TotalGross) || 0;
+      const totalBhNld = Number(m.TotalBhNld) || 0;
+      const insBase = Number(m.TotalInsuranceBase) || (nldRate > 0 ? totalBhNld / (nldRate / 100) : 0);
+      const totalBhDn = Math.round(insBase * (dnRate / 100));
+      const totalEmployerCost = Math.round(totalGross + totalBhDn);
+      return {
+        periodId: m.PeriodId,
+        periodCode: m.PeriodCode,
+        periodName: m.PeriodName || `Kỳ lương ${m.PeriodCode}`,
+        isLocked: Boolean(m.IsLocked),
+        empCount: Number(m.EmpCount) || 0,
+        totalGross,
+        totalTaxableIncome: Number(m.TotalTaxableIncome) || 0,
+        totalBhNld,
+        totalBhDn,
+        totalTax: Number(m.TotalTax) || 0,
+        totalNet: Number(m.TotalNet) || 0,
+        totalEmployerCost
+      };
+    });
+
+    const taxReq = pool.request()
+      .input('YearPrefix', sql.VarChar(10), `${targetYear}-%`);
+    if (deptFilterId) {
+      taxReq.input('DeptId', sql.Int, deptFilterId);
+    }
+
+    const taxRes = await taxReq.query(`
+      SELECT
+        e.EmployeeId,
+        e.EmployeeCode,
+        e.FullName,
+        ISNULL(e.TaxCode, '') AS TaxCode,
+        ISNULL(e.DependentsCount, 0) AS DependentsCount,
+        ISNULL(dep.DepartmentName, N'Chưa phân phòng') AS DepartmentName,
+        COUNT(DISTINCT p.PeriodId) AS MonthsCount,
+        ISNULL(SUM(d.TotalGrossSalary), 0) AS TotalGross,
+        ISNULL(SUM(d.BhxhDeduction + d.BhytDeduction + d.BhtnDeduction), 0) AS TotalBh,
+        ISNULL(SUM(d.PersonalTaxDeduction + d.DependentTaxDeduction), 0) AS TotalDeduction,
+        ISNULL(SUM(d.TaxableIncome), 0) AS TotalTaxableIncome,
+        ISNULL(SUM(d.PersonalIncomeTax), 0) AS TotalTax,
+        ISNULL(SUM(d.NetSalary), 0) AS TotalNet
+      FROM tblPayrollDetail d
+      JOIN tblPayrollPeriod p ON d.PeriodId = p.PeriodId
+      JOIN tblEmployee e ON d.EmployeeId = e.EmployeeId
+      LEFT JOIN tblDepartment dep ON e.DepartmentId = dep.DepartmentId
+      WHERE p.PeriodCode LIKE @YearPrefix ${deptFilterId ? 'AND e.DepartmentId = @DeptId' : ''}
+      GROUP BY e.EmployeeId, e.EmployeeCode, e.FullName, e.TaxCode, e.DependentsCount, dep.DepartmentName
+      ORDER BY e.EmployeeCode ASC
+    `);
+
+    const taxSettlement = (taxRes.recordset || []).map((row) => ({
+      employeeId: row.EmployeeId,
+      employeeCode: row.EmployeeCode,
+      fullName: row.FullName,
+      taxCode: row.TaxCode || 'Chưa cập nhật',
+      dependentsCount: Number(row.DependentsCount) || 0,
+      departmentName: row.DepartmentName,
+      monthsCount: Number(row.MonthsCount) || 0,
+      totalGross: Number(row.TotalGross) || 0,
+      totalBh: Number(row.TotalBh) || 0,
+      totalDeduction: Number(row.TotalDeduction) || 0,
+      totalTaxableIncome: Number(row.TotalTaxableIncome) || 0,
+      totalTax: Number(row.TotalTax) || 0,
+      totalNet: Number(row.TotalNet) || 0
+    }));
+
+    const yearPeriods = allPeriods.filter((p) => p.PeriodCode && p.PeriodCode.startsWith(`${targetYear}-`));
+    const selectedBankPeriod = periodCode && allPeriods.some((p) => p.PeriodCode === periodCode)
+      ? periodCode
+      : (yearPeriods[0]?.PeriodCode || allPeriods[0]?.PeriodCode || `${targetYear}-11`);
+
+    const bankReq = pool.request()
+      .input('PeriodCode', sql.VarChar(10), selectedBankPeriod);
+    if (deptFilterId) {
+      bankReq.input('DeptId', sql.Int, deptFilterId);
+    }
+
+    const bankRes = await bankReq.query(`
+      SELECT
+        e.EmployeeId,
+        e.EmployeeCode,
+        e.FullName,
+        ISNULL(e.BankName, N'Chưa cập nhật') AS BankName,
+        ISNULL(e.BankAccountNumber, N'Chưa cập nhật') AS BankAccountNumber,
+        ISNULL(dep.DepartmentName, N'Chưa phân phòng') AS DepartmentName,
+        d.NetSalary,
+        d.PaymentStatus,
+        p.PeriodCode,
+        p.IsLocked
+      FROM tblPayrollDetail d
+      JOIN tblPayrollPeriod p ON d.PeriodId = p.PeriodId
+      JOIN tblEmployee e ON d.EmployeeId = e.EmployeeId
+      LEFT JOIN tblDepartment dep ON e.DepartmentId = dep.DepartmentId
+      WHERE p.PeriodCode = @PeriodCode ${deptFilterId ? 'AND e.DepartmentId = @DeptId' : ''}
+      ORDER BY e.EmployeeCode ASC
+    `);
+
+    let bankPayout = (bankRes.recordset || []).map((b) => ({
+      employeeId: b.EmployeeId,
+      employeeCode: b.EmployeeCode,
+      fullName: b.FullName,
+      departmentName: b.DepartmentName,
+      bankName: b.BankName,
+      bankAccountNumber: b.BankAccountNumber,
+      amount: Number(b.NetSalary) || 0,
+      paymentStatus: b.PaymentStatus || (b.IsLocked ? 'Đã chốt' : 'Dự thảo'),
+      note: `Thanh toan luong ky ${b.PeriodCode} - ${b.EmployeeCode} ${b.FullName}`
+    }));
+
+    if (monthlyReport.length === 0 && targetYear === currentYear) {
+      const curMonth = new Date().getMonth() + 1;
+      const liveAgg = await this.aggregatePayrollData({ year: Number(targetYear), month: curMonth });
+      const liveRows = (liveAgg.rows || []).filter((r) => !deptFilterId || Number(r.DepartmentId) === deptFilterId);
+
+      if (liveRows.length > 0) {
+        const totalGross = liveRows.reduce((s, r) => s + (Number(r.TotalGrossSalary) || 0), 0);
+        const totalTaxableIncome = liveRows.reduce((s, r) => s + (Number(r.TaxableIncome) || 0), 0);
+        const totalBhNld = liveRows.reduce((s, r) => s + (Number(r.BhxhDeduction) || 0) + (Number(r.BhytDeduction) || 0) + (Number(r.BhtnDeduction) || 0), 0);
+        const insBase = liveRows.reduce((s, r) => s + (Number(r.InsuranceSalary) || 0), 0);
+        const totalBhDn = Math.round(insBase * (dnRate / 100));
+        const totalTax = liveRows.reduce((s, r) => s + (Number(r.PersonalIncomeTax) || 0), 0);
+        const totalNet = liveRows.reduce((s, r) => s + (Number(r.NetSalary) || 0), 0);
+
+        monthlyReport.push({
+          periodId: 0,
+          periodCode: liveAgg.periodCode,
+          periodName: `${liveAgg.periodName} (Tạm tính)`,
+          isLocked: false,
+          empCount: liveRows.length,
+          totalGross,
+          totalTaxableIncome,
+          totalBhNld,
+          totalBhDn,
+          totalTax,
+          totalNet,
+          totalEmployerCost: Math.round(totalGross + totalBhDn)
+        });
+
+        liveRows.forEach((r) => {
+          const bh = (Number(r.BhxhDeduction) || 0) + (Number(r.BhytDeduction) || 0) + (Number(r.BhtnDeduction) || 0);
+          const deduction = (Number(r.PersonalTaxDeduction) || 0) + (Number(r.DependentTaxDeduction) || 0);
+          taxSettlement.push({
+            employeeId: r.EmployeeId,
+            employeeCode: r.EmployeeCode,
+            fullName: r.FullName,
+            taxCode: r.TaxCode || 'Chưa cập nhật',
+            dependentsCount: Number(r.DependentsCount) || 0,
+            departmentName: r.DepartmentName || 'Chưa phân phòng',
+            monthsCount: 1,
+            totalGross: Number(r.TotalGrossSalary) || 0,
+            totalBh: bh,
+            totalDeduction: deduction,
+            totalTaxableIncome: Number(r.TaxableIncome) || 0,
+            totalTax: Number(r.PersonalIncomeTax) || 0,
+            totalNet: Number(r.NetSalary) || 0
+          });
+        });
+
+        bankPayout = liveRows.map((r) => ({
+          employeeId: r.EmployeeId,
+          employeeCode: r.EmployeeCode,
+          fullName: r.FullName,
+          departmentName: r.DepartmentName || 'Chưa phân phòng',
+          bankName: r.BankName || 'Chưa cập nhật',
+          bankAccountNumber: r.BankAccountNumber || 'Chưa cập nhật',
+          amount: Number(r.NetSalary) || 0,
+          paymentStatus: 'Dự thảo',
+          note: `Thanh toan luong ky ${liveAgg.periodCode} - ${r.EmployeeCode} ${r.FullName}`
+        }));
+
+        if (allPeriods.length === 0) {
+          allPeriods.push({
+            PeriodId: 0,
+            PeriodCode: liveAgg.periodCode,
+            PeriodName: liveAgg.periodName,
+            IsLocked: false
+          });
+        }
+      }
+    }
+
+    const annualSummary = monthlyReport.reduce(
+      (acc, m) => ({
+        totalGross: acc.totalGross + m.totalGross,
+        totalTaxableIncome: acc.totalTaxableIncome + m.totalTaxableIncome,
+        totalBhNld: acc.totalBhNld + m.totalBhNld,
+        totalBhDn: acc.totalBhDn + m.totalBhDn,
+        totalTax: acc.totalTax + m.totalTax,
+        totalNet: acc.totalNet + m.totalNet,
+        totalEmployerCost: acc.totalEmployerCost + m.totalEmployerCost
+      }),
+      {
+        totalGross: 0,
+        totalTaxableIncome: 0,
+        totalBhNld: 0,
+        totalBhDn: 0,
+        totalTax: 0,
+        totalNet: 0,
+        totalEmployerCost: 0
+      }
+    );
+
+    return {
+      year: targetYear,
+      selectedBankPeriod,
+      availableYears,
+      periods: allPeriods,
+      departments,
+      rates: { nldRate, dnRate },
+      annualSummary,
+      monthlyReport,
+      taxSettlement,
+      bankPayout
+    };
   }
 }

@@ -80,6 +80,12 @@ export const AttendanceModel = {
     }
 
     const now = new Date();
+    const dayOfWeek = now.getDay();
+    if (dayOfWeek === 0 || dayOfWeek === 6) {
+      const dayLabel = dayOfWeek === 0 ? 'Chủ nhật' : 'Thứ 7';
+      throw new Error(`Hôm nay là ${dayLabel} (ngày nghỉ cuối tuần). Hệ thống không cho phép chấm công vào Thứ 7 và Chủ nhật!`);
+    }
+
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const d = String(now.getDate()).padStart(2, '0');
@@ -431,7 +437,15 @@ export const AttendanceModel = {
     attRecords.forEach(rec => {
       if (matrix[rec.EmployeeId]) {
         const credit = rec.WorkCredit !== null && rec.WorkCredit !== undefined ? Number(rec.WorkCredit) : 0;
-        const c = rec.AttendanceCode === 'MUON' ? 'M' : (rec.AttendanceCode || 'X');
+        let c = rec.AttendanceCode || 'X';
+        const upper = String(c).trim().toUpperCase();
+        if (upper === 'MUON') c = 'M';
+        else if (upper === 'SCHEDULED') c = 'PC';
+        else if (upper === 'LEAVE_PAID' || upper === 'ANNUAL' || upper === 'LEAVE_ANNUAL' || upper === 'P') c = 'P';
+        else if (upper === 'LEAVE_UNP' || upper === 'LEAVE_UNPAID' || upper === 'UNPAID' || upper === 'KP') c = 'KP';
+        else if (upper === 'LEAVE_SICK' || upper === 'SICK' || upper === 'OM' || upper === 'O') c = 'O';
+        else if (upper === 'LEAVE_MATERNITY' || upper === 'MATERNITY' || upper === 'TS') c = 'TS';
+        else if (upper.startsWith('LEAVE')) c = (credit > 0 ? 'P' : 'KP');
 
         matrix[rec.EmployeeId].days[rec.DayNum] = {
           code: c,
@@ -448,7 +462,7 @@ export const AttendanceModel = {
           matrix[rec.EmployeeId].totalWorkDays += (credit > 0 ? 1 : 0);
         } else if (c === 'N') {
           matrix[rec.EmployeeId].totalWorkDays += 0.5;
-        } else if (c === 'P' || c === 'L') {
+        } else if (c === 'P' || c === 'L' || c === 'TS') {
           matrix[rec.EmployeeId].totalPaidLeave += 1;
         } else if (c === 'KP' || c === 'O') {
           matrix[rec.EmployeeId].totalUnpaidLeave += 1;

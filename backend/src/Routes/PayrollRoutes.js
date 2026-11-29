@@ -26,6 +26,7 @@ router.post('/calculate', requireRole('Finance', 'Admin', 'HR'), PayrollControll
 router.put('/adjustment', requireRole('Finance', 'Admin', 'HR'), PayrollController.saveAdjustment);
 router.post('/lock', requireRole('Finance', 'Admin', 'HR'), PayrollController.lockPeriod);
 router.post('/unlock', requireRole('Finance', 'Admin', 'HR'), PayrollController.unlockPeriod);
+router.get('/reports', requireRole('Finance', 'Admin', 'HR'), PayrollController.getReports);
 
 // US-27: Quản lý thành phần lương (Gross/Net, phụ cấp, giảm trừ, BHXH)
 router.post('/periods', requireRole('Finance', 'Admin'), PayrollController.createPeriod);

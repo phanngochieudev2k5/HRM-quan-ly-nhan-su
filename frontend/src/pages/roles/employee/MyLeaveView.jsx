@@ -11,7 +11,6 @@ import LeaveService from '../../../services/LeaveService';
 import AuthService from '../../../services/AuthService';
 import '../../../styles/roles/employee/MyLeaveView.css';
 
-// Danh mục loại nghỉ phép chuẩn khớp chính xác với bảng tblLeaveType trong SQL Server
 export const FALLBACK_LEAVE_TYPES = [
   { LeaveTypeId: 1, TypeCode: 'ANNUAL', TypeName: 'Nghỉ phép năm', IsPaid: true },
   { LeaveTypeId: 2, TypeCode: 'SICK', TypeName: 'Nghỉ ốm đau', IsPaid: false },
@@ -43,7 +42,6 @@ export default function MyLeaveView() {
   const [leaveTypes, setLeaveTypes] = useState(FALLBACK_LEAVE_TYPES);
   const [colleagues, setColleagues] = useState([]);
 
-  // State Modal Tạo đơn
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -59,16 +57,13 @@ export default function MyLeaveView() {
     handoverToEmployeeId: ''
   });
 
-  // State Modal Hủy đơn
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [selectedCancelReq, setSelectedCancelReq] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
-  // Tải dữ liệu ban đầu
   const loadData = async () => {
     try {
       setLoading(true);
-      // 1. Luôn tải danh mục loại nghỉ phép và danh sách đồng nghiệp trước
       const [typesRes, colleaguesRes] = await Promise.all([
         LeaveService.getLeaveTypes().catch(() => ({ data: FALLBACK_LEAVE_TYPES })),
         LeaveService.getColleagues(employeeId || 0).catch(() => ({ data: [] }))
@@ -84,7 +79,6 @@ export default function MyLeaveView() {
         setColleagues(colleaguesRes.data);
       }
 
-      // 2. Nếu có thông tin nhân viên, tải tiếp hạn mức phép và lịch sử đơn cá nhân
       if (employeeId) {
         const [quotaRes, leavesRes] = await Promise.all([
           LeaveService.getQuota(employeeId, selectedYear).catch(() => ({ data: null })),
@@ -105,7 +99,6 @@ export default function MyLeaveView() {
     loadData();
   }, [employeeId, selectedYear]);
 
-  // Tự động tính toán số ngày nghỉ khi thay đổi ngày bắt đầu / kết thúc / nửa ngày
   const calculateDays = (start, end, halfDay) => {
     if (!start || !end) return 1.0;
     if (start > end) return 0;
@@ -151,7 +144,6 @@ export default function MyLeaveView() {
     }));
   };
 
-  // Mở modal tạo đơn mới
   const handleOpenCreateModal = () => {
     const today = new Date().toISOString().split('T')[0];
     const activeTypes = (leaveTypes && leaveTypes.length > 0) ? leaveTypes : FALLBACK_LEAVE_TYPES;
@@ -170,7 +162,6 @@ export default function MyLeaveView() {
     setModalOpen(true);
   };
 
-  // Nộp đơn xin nghỉ phép
   const handleSubmitLeave = async (e) => {
     e.preventDefault();
     setFormError('');
@@ -219,13 +210,11 @@ export default function MyLeaveView() {
     }
   };
 
-  // Mở modal xác nhận hủy đơn
   const handleOpenCancelModal = (req) => {
     setSelectedCancelReq(req);
     setCancelModalOpen(true);
   };
 
-  // Xác nhận hủy đơn
   const handleConfirmCancel = async () => {
     if (!selectedCancelReq) return;
     try {
@@ -241,27 +230,23 @@ export default function MyLeaveView() {
     }
   };
 
-  // Lọc danh sách theo trạng thái
   const filteredLeaves = useMemo(() => {
     return myLeaves.filter((item) => {
       if (statusFilter === 'ALL') return true;
-      return item.Status === statusFilter;
+      return String(item.Status || '').toUpperCase() === String(statusFilter).toUpperCase();
     });
   }, [myLeaves, statusFilter]);
 
-  // Danh sách loại phép hiệu lực (DB hoặc Fallback nếu mạng chậm)
   const activeLeaveTypes = useMemo(() => {
     return (leaveTypes && leaveTypes.length > 0) ? leaveTypes : FALLBACK_LEAVE_TYPES;
   }, [leaveTypes]);
 
-  // Thông tin loại phép hiện đang chọn trong form
   const selectedTypeInfo = useMemo(() => {
     return activeLeaveTypes.find((t) => String(t.LeaveTypeId) === String(formData.leaveTypeId)) || activeLeaveTypes[0];
   }, [activeLeaveTypes, formData.leaveTypeId]);
 
   return (
     <div className="my-leave-container" style={{ padding: '20px', maxWidth: '1280px', margin: '0 auto' }}>
-      {/* Cảnh báo nếu tài khoản chưa gắn với nhân viên */}
       {!employeeId && (
         <div style={{ marginBottom: '16px', padding: '12px 16px', background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '8px', color: '#b45309', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px' }}>
           <AlertCircle size={18} style={{ flexShrink: 0 }} />
@@ -271,7 +256,6 @@ export default function MyLeaveView() {
         </div>
       )}
 
-      {/* Page Header */}
       <div className="ph" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -318,7 +302,6 @@ export default function MyLeaveView() {
         </div>
       </div>
 
-      {/* KPI Cards: Hạn mức phép năm */}
       <div className="grid c4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
         <StatCard
           title="TỔNG PHÉP NĂM TIÊU CHUẨN"
@@ -361,7 +344,6 @@ export default function MyLeaveView() {
         />
       </div>
 
-      {/* Bảng lịch sử đơn xin nghỉ */}
       <div className="card" style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
         <div style={{ padding: '14px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -423,10 +405,11 @@ export default function MyLeaveView() {
                 </tr>
               ) : (
                 filteredLeaves.map((req) => {
-                  const isPending = req.Status === 'Pending';
-                  const isApproved = req.Status === 'Approved';
-                  const isRejected = req.Status === 'Rejected';
-                  const isCancelled = req.Status === 'Cancelled';
+                  const st = String(req.Status || '').toUpperCase();
+                  const isPending = st === 'PENDING';
+                  const isApproved = st === 'APPROVED';
+                  const isRejected = st === 'REJECTED';
+                  const isCancelled = st === 'CANCELLED';
 
                   return (
                     <tr key={req.LeaveRequestId} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -480,7 +463,7 @@ export default function MyLeaveView() {
                         )}
                       </td>
 
-                      <td style={{ padding: '10px 14px' }}>
+                      <td style={{ padding: '10px 14px', minWidth: '120px', whiteSpace: 'nowrap' }}>
                         {isPending && <StatusBadge status="PENDING" text="Chờ duyệt" />}
                         {isApproved && <StatusBadge status="APPROVED" text="Đã duyệt" />}
                         {isRejected && <StatusBadge status="REJECTED" text="Đã từ chối" />}
@@ -492,12 +475,12 @@ export default function MyLeaveView() {
                         )}
                       </td>
 
-                      <td style={{ padding: '10px 14px', maxWidth: '220px' }}>
-                        <div style={{ color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={req.Reason}>
+                      <td style={{ padding: '10px 14px', maxWidth: '240px' }}>
+                        <div style={{ color: '#334155', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }} title={req.Reason}>
                           {req.Reason}
                         </div>
                         {req.ResponseNote && (
-                          <div style={{ fontSize: '11.5px', color: '#dc2626', marginTop: '2px', fontStyle: 'italic' }}>
+                          <div style={{ fontSize: '11.5px', color: '#dc2626', marginTop: '2px', fontStyle: 'italic', wordBreak: 'break-word' }}>
                             Ghi chú: {req.ResponseNote}
                           </div>
                         )}
@@ -528,7 +511,6 @@ export default function MyLeaveView() {
         </div>
       </div>
 
-      {/* Modal Nộp đơn xin nghỉ phép */}
       {modalOpen && (
         <div className="modal-wrap" onClick={() => !submitting && setModalOpen(false)} style={{ zIndex: 1100 }}>
           <div className="modal" style={{ maxWidth: '640px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
@@ -564,7 +546,6 @@ export default function MyLeaveView() {
                   </div>
                 )}
 
-                {/* Chọn Loại nghỉ phép */}
                 <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
                     Loại nghỉ phép <span style={{ color: '#dc2626' }}>*</span>
@@ -583,7 +564,6 @@ export default function MyLeaveView() {
                   </select>
                 </label>
 
-                {/* Thông tin số dư ngày phép nếu chọn phép năm */}
                 {selectedTypeInfo?.TypeCode === 'ANNUAL' && (
                   <div style={{ padding: '10px 12px', background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: '8px', fontSize: '12.5px', color: '#0f766e', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Info size={16} style={{ flexShrink: 0 }} />
@@ -593,7 +573,6 @@ export default function MyLeaveView() {
                   </div>
                 )}
 
-                {/* Chọn ngày bắt đầu & kết thúc */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                   <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
@@ -624,7 +603,6 @@ export default function MyLeaveView() {
                   </label>
                 </div>
 
-                {/* Checkbox nghỉ nửa ngày & Tổng số ngày tính toán */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 500, color: '#334155' }}>
                     <input
@@ -640,7 +618,6 @@ export default function MyLeaveView() {
                   </div>
                 </div>
 
-                {/* Chọn người nhận bàn giao công việc */}
                 <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
                     Người nhận bàn giao công việc (Tùy chọn)
@@ -659,7 +636,6 @@ export default function MyLeaveView() {
                   </select>
                 </label>
 
-                {/* Lý do xin nghỉ phép */}
                 <label className="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
                     Lý do xin nghỉ phép <span style={{ color: '#dc2626' }}>*</span>
@@ -698,7 +674,6 @@ export default function MyLeaveView() {
         </div>
       )}
 
-      {/* Modal xác nhận Hủy đơn */}
       <ConfirmModal
         isOpen={cancelModalOpen}
         onClose={() => !cancelling && setCancelModalOpen(false)}
