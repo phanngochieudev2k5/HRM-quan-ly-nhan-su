@@ -1,267 +1,439 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Users, UserCheck, Clock, AlertCircle, Calendar,
-  TrendingUp, Award, Camera, Building2, FileText, Cake, ArrowRight
+  ArrowDownRight, ArrowRight, ArrowUpRight, BriefcaseBusiness, Building2,
+  CalendarDays, Clock3, FileClock, RefreshCw, TrendingUp,
+  UserPlus, Users, UserRoundX, Workflow
 } from 'lucide-react';
+import HrService from '../../../services/HrService';
 import '../../../styles/roles/hr/HrDashboard.css';
 
-export default function HrDashboard({ onNavigate, currentUser }) {
-  const birthdays = [
-    { name: 'Trần Thị Bích', dept: 'Khối Kỹ Thuật (IT)', date: '20/04' },
-    { name: 'Vũ Thị Hoa', dept: 'Phòng Nhân Sự', date: '25/04' },
-    { name: 'Hoàng Quốc Bảo', dept: 'Khối Kinh Doanh', date: '28/04' }
-  ];
+const numberFormat = new Intl.NumberFormat('vi-VN');
+const dateFormat = new Intl.DateTimeFormat('vi-VN');
+const chartColors = ['#38bdf8', '#10b981', '#f59e0b', '#6366f1', '#f43f5e', '#14b8a6'];
 
-  const recentEvents = [
-    { name: 'Nguyễn Văn A', code: 'NV001', type: 'Check-in OpenCV', time: '08:02:15', status: 'Hợp lệ 99.4%' },
-    { name: 'Trần Thị Bích', code: 'NV002', type: 'Check-in OpenCV', time: '08:14:40', status: 'Hợp lệ 98.7%' },
-    { name: 'Lê Hoàng Long', code: 'NV003', type: 'Check-in OpenCV', time: '08:29:10', status: 'Hợp lệ 99.5%' }
+const formatNumber = (value) => numberFormat.format(Number(value) || 0);
+const formatDate = (value) => {
+  if (!value) return 'Chưa xác định';
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? 'Chưa xác định' : dateFormat.format(date);
+};
+
+function EmptyState({ children = 'Chưa có dữ liệu trong kỳ này.' }) {
+  return <div className="hrd-empty">{children}</div>;
+}
+
+function Skeleton({ className = '' }) {
+  return <div className={`hrd-skeleton ${className}`} aria-hidden="true" />;
+}
+
+function TrendChart({ data }) {
+  if (!data.length) return <EmptyState />;
+  const width = 720;
+  const height = 230;
+  const padding = { top: 20, right: 20, bottom: 34, left: 34 };
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const maxValue = Math.max(1, ...data.flatMap((item) => [
+    Number(item.joined) || 0,
+    Number(item.resigned) || 0,
+    Number(item.total) || 0
+  ]));
+  const x = (index) => padding.left + (data.length === 1 ? plotWidth / 2 : index * plotWidth / (data.length - 1));
+  const y = (value) => padding.top + plotHeight - (Number(value || 0) / maxValue) * plotHeight;
+  const barWidth = Math.min(24, plotWidth / data.length / 4);
+  const totalLine = data.map((item, index) => `${x(index)},${y(item.total)}`).join(' ');
+
+  return (
+    <div className="hrd-chart-wrap">
+      <div className="hrd-chart-legend">
+        <span><i className="hrd-dot hrd-dot-joined" /> Tuyển mới</span>
+        <span><i className="hrd-dot hrd-dot-resigned" /> Nghỉ việc</span>
+        <span><i className="hrd-dot hrd-dot-total" /> Quy mô</span>
+      </div>
+      <svg className="hrd-trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Biến động nhân sự sáu tháng gần nhất">
+        {[0, 1, 2, 3].map((step) => {
+          const gridY = padding.top + (plotHeight * step) / 3;
+          return (
+            <g key={step}>
+              <line x1={padding.left} x2={width - padding.right} y1={gridY} y2={gridY} className="hrd-grid-line" />
+              <text x={padding.left - 8} y={gridY + 4} textAnchor="end" className="hrd-axis-label">
+                {formatNumber(Math.round(maxValue * (3 - step) / 3))}
+              </text>
+            </g>
+          );
+        })}
+        {data.map((item, index) => (
+          <g key={item.month || index}>
+            <rect
+              x={x(index) - barWidth - 2}
+              y={y(item.joined)}
+              width={barWidth}
+              height={Math.max(1, padding.top + plotHeight - y(item.joined))}
+              rx="3"
+              className="hrd-bar-joined"
+            >
+              <title>{`${item.label}: tuyển mới ${formatNumber(item.joined)}`}</title>
+            </rect>
+            <rect
+              x={x(index) + 2}
+              y={y(item.resigned)}
+              width={barWidth}
+              height={Math.max(1, padding.top + plotHeight - y(item.resigned))}
+              rx="3"
+              className="hrd-bar-resigned"
+            >
+              <title>{`${item.label}: nghỉ việc ${formatNumber(item.resigned)}`}</title>
+            </rect>
+            <text x={x(index)} y={height - 10} textAnchor="middle" className="hrd-axis-label">
+              {String(item.label || item.month).slice(5)}
+            </text>
+          </g>
+        ))}
+        <polyline points={totalLine} className="hrd-total-line" />
+        {data.map((item, index) => (
+          <circle key={`total-${item.month || index}`} cx={x(index)} cy={y(item.total)} r="4" className="hrd-total-point">
+            <title>{`${item.label}: quy mô ${formatNumber(item.total)}`}</title>
+          </circle>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function BreakdownList({ items, valueKey, nameKey, total }) {
+  if (!items.length) return <EmptyState />;
+  const maximum = Math.max(...items.map((item) => Number(item[valueKey]) || 0), 1);
+  return (
+    <div className="hrd-breakdown-list">
+      {items.map((item, index) => {
+        const value = Number(item[valueKey]) || 0;
+        const percent = total ? (value / total) * 100 : 0;
+        return (
+          <div className="hrd-breakdown-row" key={item[nameKey]}>
+            <div className="hrd-breakdown-heading">
+              <span className="hrd-breakdown-name">
+                <i style={{ backgroundColor: chartColors[index % chartColors.length] }} />
+                {item[nameKey]}
+              </span>
+              <strong>{formatNumber(value)} <small>{total ? `${percent.toFixed(1)}%` : ''}</small></strong>
+            </div>
+            <div className="hrd-progress-track" role="progressbar" aria-valuenow={value} aria-valuemax={maximum}>
+              <span
+                style={{
+                  width: `${Math.min((value / maximum) * 100, 100)}%`,
+                  backgroundColor: chartColors[index % chartColors.length]
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function HrDashboard({ onNavigate }) {
+  const initialDate = new Date();
+  const [month, setMonth] = useState(`${initialDate.getFullYear()}-${String(initialDate.getMonth() + 1).padStart(2, '0')}`);
+  const [departmentId, setDepartmentId] = useState('all');
+  const [departments, setDepartments] = useState([]);
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [year, selectedMonth] = month.split('-').map(Number);
+      const data = await HrService.getHrDashboard({
+        month: selectedMonth,
+        year,
+        departmentId
+      });
+      setDashboard(data);
+    } catch (loadError) {
+      setError(loadError.message || 'Không thể tải dữ liệu dashboard.');
+    } finally {
+      setLoading(false);
+    }
+  }, [departmentId, month, refreshKey]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    HrService.getDepartments()
+      .then((items) => setDepartments(Array.isArray(items) ? items : []))
+      .catch(() => setDepartments([]));
+  }, []);
+
+  const kpis = dashboard?.kpis || {};
+  const activeCount = Number(kpis.totalActiveEmployees) || 0;
+  const contractTotal = useMemo(
+    () => (dashboard?.contractBreakdown || []).reduce((sum, item) => sum + (Number(item.count) || 0), 0),
+    [dashboard?.contractBreakdown]
+  );
+  const navigate = (module, subModule) => onNavigate?.(module, subModule);
+
+  const cards = [
+    {
+      title: 'Nhân sự đang làm việc',
+      value: kpis.totalActiveEmployees,
+      note: `${kpis.delta >= 0 ? '+' : ''}${formatNumber(kpis.delta)} so với đầu kỳ`,
+      change: Number(kpis.deltaPercent) || 0,
+      icon: Users,
+      tone: 'sky'
+    },
+    {
+      title: 'Nhân sự mới trong kỳ',
+      value: kpis.newHiresThisMonth,
+      note: `${formatNumber(kpis.resignationsThisMonth)} nhân sự nghỉ việc`,
+      icon: UserPlus,
+      tone: 'emerald'
+    },
+    {
+      title: 'Tỷ lệ nghỉ việc',
+      value: `${Number(kpis.turnoverRate || 0).toLocaleString('vi-VN')}%`,
+      note: 'Tính theo số nhân sự bình quân',
+      icon: UserRoundX,
+      tone: 'rose'
+    },
+    {
+      title: 'Vị trí đang tuyển',
+      value: kpis.openPositionsCount,
+      note: `${formatNumber(kpis.totalActiveCandidates)} ứng viên trong pipeline`,
+      icon: BriefcaseBusiness,
+      tone: 'indigo'
+    },
+    {
+      title: 'Hợp đồng sắp hết hạn',
+      value: kpis.expiringContractsCount,
+      note: 'Trong 30 ngày tới',
+      icon: FileClock,
+      tone: 'amber'
+    }
   ];
 
   return (
-    <div className="hr-dashboard-container">
-      <div className="hr-hero-banner">
-        <div className="hr-hero-title-group">
-          <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#5eead4', fontWeight: 700 }}>
-            HỆ THỐNG QUẢN TRỊ NHÂN SỰ DOANH NGHIỆP
-          </div>
-          <h1>Trung tâm điều hành nhân sự & Điểm danh OpenCV</h1>
-          <p className="hr-hero-subtitle">
-            Quản trị vòng đời 128 nhân sự · Tỷ lệ điểm danh đạt 96.2% · Chuẩn bị chốt bảng lương kỳ 2026-04
-          </p>
+    <main className="hrd-page">
+      <header className="hrd-header">
+        <div>
+          <div className="hrd-eyebrow">HR MANAGEMENT · EXECUTIVE OVERVIEW</div>
+          <h1>Executive HR Vision &amp; Pipeline nhân sự</h1>
+          <p>Tổng quan nhân lực, tuyển dụng và các ưu tiên cần xử lý.</p>
         </div>
-
-        <div className="ph-tools">
-          <button
-            className="btn pri"
-            onClick={() => window.open('/kiosk', '_blank')}
-          >
-            <Camera size={15} />
-            <span>Mở Kiosk Chấm Công</span>
+        <div className="hrd-filters">
+          <label>
+            <CalendarDays size={16} />
+            <input
+              aria-label="Chọn tháng"
+              type="month"
+              value={month}
+              onChange={(event) => setMonth(event.target.value)}
+            />
+          </label>
+          <label>
+            <Building2 size={16} />
+            <select aria-label="Lọc phòng ban" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
+              <option value="all">Tất cả phòng ban</option>
+              {departments.map((department) => (
+                <option key={department.DepartmentId} value={department.DepartmentId}>{department.DepartmentName}</option>
+              ))}
+            </select>
+          </label>
+          <button className="hrd-refresh" type="button" onClick={() => setRefreshKey((key) => key + 1)} disabled={loading}>
+            <RefreshCw size={16} className={loading ? 'hrd-spin' : ''} />
+            Làm mới dữ liệu
           </button>
-          <button
-            className="btn"
-            style={{ background: 'rgba(255,255,255,0.15)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.3)' }}
-            onClick={() => onNavigate('hr-employees', 'org')}
-          >
-            <Building2 size={15} />
-            <span>Sơ đồ tổ chức</span>
+        </div>
+      </header>
+
+      {error && (
+        <div className="hrd-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setRefreshKey((key) => key + 1)}>Thử lại</button>
+        </div>
+      )}
+
+      <section className="hrd-kpi-grid" aria-label="Chỉ số nhân sự tổng quan">
+        {cards.map(({ title, value, note, change, icon: Icon, tone }) => (
+          <article className={`hrd-kpi-card hrd-tone-${tone}`} key={title}>
+            <div className="hrd-kpi-top">
+              <span className="hrd-kpi-icon"><Icon size={20} /></span>
+              {change !== undefined && (
+                <span className={`hrd-change ${change >= 0 ? 'positive' : 'negative'}`}>
+                  {change >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+                  {Math.abs(change).toLocaleString('vi-VN')}%
+                </span>
+              )}
+            </div>
+            {loading ? <Skeleton className="hrd-kpi-value" /> : <strong className="hrd-kpi-value">{typeof value === 'string' ? value : formatNumber(value)}</strong>}
+            <div className="hrd-kpi-title">{title}</div>
+            {loading ? <Skeleton className="hrd-kpi-note" /> : <div className="hrd-kpi-note">{note}</div>}
+          </article>
+        ))}
+      </section>
+
+      <section className="hrd-section" aria-labelledby="hrd-pipeline-title">
+        <div className="hrd-section-heading">
+          <div>
+            <span className="hrd-section-icon sky"><Workflow size={18} /></span>
+            <div><h2 id="hrd-pipeline-title">Pipeline tuyển dụng</h2><p>Tiến độ ứng viên qua từng vòng tuyển chọn</p></div>
+          </div>
+          <button className="hrd-link-button" type="button" onClick={() => navigate('hr-recruitment', 'candidates')}>
+            Mở tuyển dụng <ArrowRight size={15} />
           </button>
         </div>
-      </div>
-
-      <div className="grid c4">
-        <div className="kc" style={{ '--c': '#0f766e', '--cb': '#ccfbf1' }}>
-          <div className="kc-h">
-            <span className="kc-ic"><Users size={18} /></span>
-            <span className="kc-l">Tổng nhân sự</span>
-            <span className="pill pu">▲ +4 mới</span>
-          </div>
-          <div className="kc-v">128 <small>người</small></div>
-          <div className="kc-s">124 chính thức · 4 thử việc</div>
-          <svg className="spk" viewBox="0 0 240 42" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="hr-spk1" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#0f766e" stopOpacity="0.25" />
-                <stop offset="1" stopColor="#0f766e" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d="M0,36 L60,30 L120,32 L180,22 L240,16 L240,42 L0,42 Z" fill="url(#hr-spk1)" />
-            <path d="M0,36 L60,30 L120,32 L180,22 L240,16" fill="none" stroke="#0f766e" strokeWidth="2" />
-          </svg>
-        </div>
-
-        <div className="kc" style={{ '--c': '#2563eb', '--cb': '#dbeafe' }}>
-          <div className="kc-h">
-            <span className="kc-ic"><Clock size={18} /></span>
-            <span className="kc-l">Tỷ lệ đi làm hôm nay</span>
-            <span className="pill pu">96.2%</span>
-          </div>
-          <div className="kc-v">122 / 128 <small>người</small></div>
-          <div className="kc-s">6 vắng (4 phép năm, 2 công tác)</div>
-          <svg className="spk" viewBox="0 0 240 42" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="hr-spk2" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#2563eb" stopOpacity="0.25" />
-                <stop offset="1" stopColor="#2563eb" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d="M0,30 L60,26 L120,28 L180,18 L240,14 L240,42 L0,42 Z" fill="url(#hr-spk2)" />
-            <path d="M0,30 L60,26 L120,28 L180,18 L240,14" fill="none" stroke="#2563eb" strokeWidth="2" />
-          </svg>
-        </div>
-
-        <div className="kc" style={{ '--c': '#d97706', '--cb': '#fef3c7' }}>
-          <div className="kc-h">
-            <span className="kc-ic"><AlertCircle size={18} /></span>
-            <span className="kc-l">Đơn chờ phê duyệt</span>
-            <span className="pill pd">3 đơn mới</span>
-          </div>
-          <div className="kc-v">3 <small>yêu cầu</small></div>
-          <div className="kc-s">2 nghỉ phép · 1 giải trình công</div>
-          <svg className="spk" viewBox="0 0 240 42" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="hr-spk3" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#d97706" stopOpacity="0.25" />
-                <stop offset="1" stopColor="#d97706" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d="M0,26 L60,34 L120,24 L180,28 L240,18 L240,42 L0,42 Z" fill="url(#hr-spk3)" />
-            <path d="M0,26 L60,34 L120,24 L180,28 L240,18" fill="none" stroke="#d97706" strokeWidth="2" />
-          </svg>
-        </div>
-
-        <div className="kc" style={{ '--c': '#7c3aed', '--cb': '#ede9fe' }}>
-          <div className="kc-h">
-            <span className="kc-ic"><FileText size={18} /></span>
-            <span className="kc-l">Hợp đồng sắp hết hạn</span>
-            <span className="pill pd">Trong 30 ngày</span>
-          </div>
-          <div className="kc-v">2 <small>hợp đồng</small></div>
-          <div className="kc-s">Cần ký gia hạn hợp đồng mới</div>
-          <svg className="spk" viewBox="0 0 240 42" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="hr-spk4" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#7c3aed" stopOpacity="0.25" />
-                <stop offset="1" stopColor="#7c3aed" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d="M0,28 L60,28 L120,24 L180,20 L240,20 L240,42 L0,42 Z" fill="url(#hr-spk4)" />
-            <path d="M0,28 L60,28 L120,24 L180,20 L240,20" fill="none" stroke="#7c3aed" strokeWidth="2" />
-          </svg>
-        </div>
-      </div>
-
-      <div className="grid c21">
-        <div className="card">
-          <div className="card-h">
-            <h3>Cơ cấu nhân sự theo khối phòng ban</h3>
-            <span className="sub">Tổng: 128 người</span>
-          </div>
-          <div className="card-b">
-            <div className="donut">
-              <svg viewBox="0 0 170 170">
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#eef2f1" strokeWidth="24" />
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#0f766e" strokeWidth="24" strokeDasharray="180 210" transform="rotate(-90 85 85)" />
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#2563eb" strokeWidth="24" strokeDasharray="100 290" strokeDashoffset="-180" transform="rotate(-90 85 85)" />
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#f59e0b" strokeWidth="24" strokeDasharray="60 330" strokeDashoffset="-280" transform="rotate(-90 85 85)" />
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#ec4899" strokeWidth="24" strokeDasharray="50 340" strokeDashoffset="-340" transform="rotate(-90 85 85)" />
-                <text x="85" y="82" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1e293b">128</text>
-                <text x="85" y="100" textAnchor="middle" fontSize="11" fill="#94a3b8">Nhân sự</text>
-              </svg>
-              <div className="dl">
-                <div>
-                  <i style={{ background: '#0f766e' }}></i>
-                  <span>Khối Kỹ Thuật (IT)</span>
-                  <b>54 người</b>
-                  <em>42.2%</em>
+        {loading ? (
+          <div className="hrd-funnel-skeleton">{[1, 2, 3, 4, 5].map((item) => <Skeleton key={item} />)}</div>
+        ) : (dashboard?.funnel || []).length ? (
+          <div className="hrd-funnel">
+            {dashboard.funnel.map((stage, index) => {
+              const maxCount = Math.max(...dashboard.funnel.map((item) => Number(item.count) || 0), 1);
+              return (
+                <div className="hrd-funnel-stage" key={stage.key}>
+                  <div className="hrd-funnel-label">
+                    <span>{String(index + 1).padStart(2, '0')} · {stage.stage}</span>
+                    <strong>{formatNumber(stage.count)}</strong>
+                  </div>
+                  <div className="hrd-funnel-track"><span style={{ width: `${(stage.count / maxCount) * 100}%` }} /></div>
+                  <small>{index ? `${stage.conversionRate}% chuyển đổi` : '100% hồ sơ đầu vào'}</small>
                 </div>
-                <div>
-                  <i style={{ background: '#2563eb' }}></i>
-                  <span>Khối Sản Xuất</span>
-                  <b>36 người</b>
-                  <em>28.1%</em>
-                </div>
-                <div>
-                  <i style={{ background: '#f59e0b' }}></i>
-                  <span>Khối Kinh Doanh</span>
-                  <b>22 người</b>
-                  <em>17.2%</em>
-                </div>
-                <div>
-                  <i style={{ background: '#ec4899' }}></i>
-                  <span>Hành chính & Kế toán</span>
-                  <b>16 người</b>
-                  <em>12.5%</em>
-                </div>
+              );
+            })}
+          </div>
+        ) : <EmptyState>Chưa có ứng viên trong quy trình tuyển dụng.</EmptyState>}
+        <div className="hrd-table-wrap">
+          <div className="hrd-table-title"><h3>Vị trí đang tuyển</h3><span>{formatNumber(dashboard?.openJobs?.length)} vị trí</span></div>
+          {loading ? <div className="hrd-table-skeleton"><Skeleton /><Skeleton /><Skeleton /></div> : dashboard?.openJobs?.length ? (
+            <table className="hrd-table">
+              <thead><tr><th>Vị trí</th><th>Phòng ban</th><th>Chỉ tiêu</th><th>Ứng viên</th><th>Tiến độ tuyển</th><th /></tr></thead>
+              <tbody>
+                {dashboard.openJobs.map((job) => {
+                  const target = Number(job.targetQuantity) || 0;
+                  const hired = Number(job.hiredQuantity) || 0;
+                  const progress = target ? Math.min((hired / target) * 100, 100) : 0;
+                  return (
+                    <tr key={job.jobId}>
+                      <td><strong>{job.jobTitle}</strong><small>{job.deadline ? `Hạn ${formatDate(job.deadline)}` : 'Không có hạn tuyển'}</small></td>
+                      <td>{job.departmentName || 'Chưa phân phòng'}</td>
+                      <td>{formatNumber(target)}</td>
+                      <td>{formatNumber(job.candidateCount)}</td>
+                      <td><div className="hrd-job-progress"><span><i style={{ width: `${progress}%` }} /></span><b>{hired}/{target}</b></div></td>
+                      <td><button className="hrd-icon-button" type="button" aria-label={`Xem tuyển dụng ${job.jobTitle}`} onClick={() => navigate('hr-recruitment', 'jobs')}><ArrowRight size={16} /></button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : !loading && <EmptyState>Không có vị trí tuyển dụng đang mở.</EmptyState>}
+        </div>
+      </section>
+
+      <section className="hrd-analytics-grid" aria-label="Phân tích nhân sự">
+        <article className="hrd-section">
+          <div className="hrd-section-heading">
+            <div><span className="hrd-section-icon indigo"><TrendingUp size={18} /></span><div><h2>Biến động nhân sự</h2><p>6 tháng gần nhất</p></div></div>
+          </div>
+          {loading ? <Skeleton className="hrd-chart-skeleton" /> : <TrendChart data={dashboard?.headcountTrend || []} />}
+        </article>
+        <article className="hrd-section">
+          <div className="hrd-section-heading">
+            <div><span className="hrd-section-icon emerald"><Building2 size={18} /></span><div><h2>Cơ cấu phòng ban</h2><p>{formatNumber(activeCount)} nhân sự đang làm việc</p></div></div>
+          </div>
+          {loading ? <Skeleton className="hrd-list-skeleton" /> : (
+            <BreakdownList items={dashboard?.departmentBreakdown || []} valueKey="employeeCount" nameKey="departmentName" total={activeCount} />
+          )}
+        </article>
+        <article className="hrd-section">
+          <div className="hrd-section-heading">
+            <div><span className="hrd-section-icon amber"><FileClock size={18} /></span><div><h2>Tình trạng hợp đồng</h2><p>Phân bổ theo trạng thái</p></div></div>
+          </div>
+          {loading ? <Skeleton className="hrd-list-skeleton" /> : (
+            <BreakdownList items={dashboard?.contractBreakdown || []} valueKey="count" nameKey="category" total={contractTotal} />
+          )}
+        </article>
+        <article className="hrd-section">
+          <div className="hrd-section-heading">
+            <div><span className="hrd-section-icon sky"><Clock3 size={18} /></span><div><h2>Thâm niên nhân sự</h2><p>Phân bổ theo thời gian công tác</p></div></div>
+          </div>
+          {loading ? <Skeleton className="hrd-list-skeleton" /> : (
+            <BreakdownList items={dashboard?.tenureBreakdown || []} valueKey="count" nameKey="category" total={activeCount} />
+          )}
+        </article>
+        <article className="hrd-section">
+          <div className="hrd-section-heading">
+            <div><span className="hrd-section-icon indigo"><Users size={18} /></span><div><h2>Cơ cấu giới tính</h2><p>Phân bổ trên nhân sự hiện tại</p></div></div>
+          </div>
+          {loading ? <Skeleton className="hrd-list-skeleton" /> : (
+            <BreakdownList items={dashboard?.genderBreakdown || []} valueKey="count" nameKey="gender" total={activeCount} />
+          )}
+        </article>
+      </section>
+
+      <section className="hrd-section hrd-action-section">
+        <div className="hrd-section-heading">
+          <div><span className="hrd-section-icon rose"><Clock3 size={18} /></span><div><h2>Trung tâm cảnh báo &amp; việc cần xử lý</h2><p>Ưu tiên xử lý các mục sắp đến hạn và đang chờ duyệt</p></div></div>
+        </div>
+        <div className="hrd-action-grid">
+          <div className="hrd-action-panel">
+            <div className="hrd-action-title"><h3>Hợp đồng sắp hết hạn</h3><span>{formatNumber(dashboard?.expiringContracts?.length)} hợp đồng</span></div>
+            {loading ? <div className="hrd-action-skeleton"><Skeleton /><Skeleton /></div> : dashboard?.expiringContracts?.length ? (
+              <div className="hrd-action-list">
+                {dashboard.expiringContracts.map((contract) => (
+                  <div className="hrd-contract-row" key={contract.contractId}>
+                    <div className="hrd-avatar">{(contract.employeeName || 'N').trim().slice(-1)}</div>
+                    <div className="hrd-action-info">
+                      <strong>{contract.employeeName}</strong>
+                      <span>{contract.employeeCode} · {contract.departmentName || 'Chưa phân phòng'}</span>
+                    </div>
+                    <div className="hrd-deadline">
+                      <strong>{formatDate(contract.endDate)}</strong>
+                      <span className={Number(contract.daysRemaining) <= 7 ? 'urgent' : ''}>
+                        {Number(contract.daysRemaining) === 0 ? 'Hết hạn hôm nay' : `Còn ${formatNumber(contract.daysRemaining)} ngày`}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                <button className="hrd-link-button" type="button" onClick={() => navigate('hr-employees', 'contracts')}>Quản lý hợp đồng <ArrowRight size={15} /></button>
               </div>
-            </div>
+            ) : <EmptyState>Không có hợp đồng sắp hết hạn.</EmptyState>}
           </div>
-        </div>
-
-        <div className="card">
-          <div className="card-h">
-            <h3>Tỷ lệ điểm danh khuôn mặt OpenCV</h3>
-          </div>
-          <div className="card-b">
-            <div className="ring">
-              <svg viewBox="0 0 170 170">
-                <circle cx="85" cy="85" r="62" fill="none" stroke="#e6f2f0" strokeWidth="16" />
-                <circle
-                  cx="85"
-                  cy="85"
-                  r="62"
-                  fill="none"
-                  stroke="#0f766e"
-                  strokeWidth="16"
-                  strokeLinecap="round"
-                  strokeDasharray="375 400"
-                  transform="rotate(-90 85 85)"
-                />
-                <text x="85" y="92" textAnchor="middle" fontSize="30" fontWeight="800" fill="#0f766e">
-                  96%
-                </text>
-              </svg>
-              <b>122 / 128 nhân sự có mặt</b>
-              <span className="muted small">Điểm danh qua Camera Kiosk AI</span>
-              <div className="row mt" style={{ justifyContent: 'center' }}>
-                <span className="badge b-p">Đúng giờ: 118</span>
-                <span className="badge b-amber">Đi muộn: 4</span>
+          <div className="hrd-action-panel">
+            <div className="hrd-action-title"><h3>Chờ duyệt &amp; Onboarding</h3><span>{formatNumber(dashboard?.actions?.length)} việc cần xử lý</span></div>
+            {loading ? <div className="hrd-action-skeleton"><Skeleton /><Skeleton /><Skeleton /></div> : dashboard?.actions?.length ? (
+              <div className="hrd-action-list">
+                {dashboard.actions.map((action) => (
+                  <div className="hrd-pending-row" key={`${action.actionType}-${action.itemId}`}>
+                    <span className={`hrd-action-type ${action.actionType}`}>
+                      {action.actionType === 'leave' ? <CalendarDays size={16} /> : action.actionType === 'recruitment' ? <BriefcaseBusiness size={16} /> : <UserPlus size={16} />}
+                    </span>
+                    <div className="hrd-action-info">
+                      <strong>{action.title}</strong>
+                      <span>{action.detail} · {action.departmentName || 'Chưa phân phòng'}</span>
+                    </div>
+                    <button
+                      className="hrd-icon-button"
+                      type="button"
+                      aria-label={`Mở ${action.title}`}
+                      onClick={() => action.actionType === 'recruitment'
+                        ? navigate('hr-recruitment', 'jobs')
+                        : action.actionType === 'onboarding'
+                          ? navigate('hr-employees', 'onboarding')
+                          : navigate('hr-leave')}
+                    >
+                      <ArrowRight size={16} />
+                    </button>
+                  </div>
+                ))}
               </div>
-            </div>
+            ) : <EmptyState>Không có đơn chờ duyệt hoặc onboarding cần theo dõi.</EmptyState>}
           </div>
         </div>
-      </div>
-
-      <div className="grid c2">
-        <div className="card">
-          <div className="card-h">
-            <h3>Nhật ký điểm danh OpenCV gần nhất</h3>
-            <button className="btn sm" onClick={() => onNavigate('hr-attendance', 'face-checkin')}>
-              <span>Xem trực tiếp Kiosk</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-          <div className="card-b">
-            {recentEvents.map((ev, i) => (
-              <div key={i} className="tli">
-                <div className="avatar" style={{ background: '#ccfbf1', color: '#0f766e' }}>
-                  {(ev.name || 'N').split(' ').slice(-1)[0]?.[0] || 'N'}
-                </div>
-                <div className="grow">
-                  <b>{ev.name}</b>
-                  <small>{ev.code} · {ev.type}</small>
-                </div>
-                <div className="v">
-                  <span className="badge b-green">{ev.time}</span>
-                  <small style={{ color: '#15803d', marginTop: '2px' }}>{ev.status}</small>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-h">
-            <h3>Sinh nhật nhân sự trong tháng</h3>
-            <span className="badge b-purple">3 nhân sự</span>
-          </div>
-          <div className="card-b">
-            {birthdays.map((b, i) => (
-              <div key={i} className="tli">
-                <div className="avatar" style={{ background: '#fce7f3', color: '#db2777' }}>
-                  <Cake size={16} />
-                </div>
-                <div className="grow">
-                  <b>{b.name}</b>
-                  <small>{b.dept}</small>
-                </div>
-                <span className="badge b-p">{b.date}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

@@ -6,11 +6,13 @@ import { ContractController } from '../Controllers/Hr/ContractController.js';
 import { DepartmentController } from '../Controllers/Hr/DepartmentController.js';
 import { RecruitmentController } from '../Controllers/Hr/RecruitmentController.js';
 import { ShiftController } from '../Controllers/Hr/ShiftController.js';
+import { HrDashboardController } from '../Controllers/Hr/HrDashboardController.js';
 
 const router = express.Router();
 
 router.use(verifyToken, requireRole('HR', 'Admin'));
 
+router.get('/dashboard', HrDashboardController.getDashboard);
 router.get('/employees', EmployeeController.getEmployees);
 router.get('/employees/:id', EmployeeController.getEmployeeById);
 router.post('/employees', EmployeeController.createEmployee);
