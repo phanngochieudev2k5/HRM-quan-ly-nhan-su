@@ -7,12 +7,15 @@ import { DepartmentController } from '../Controllers/Hr/DepartmentController.js'
 import { RecruitmentController } from '../Controllers/Hr/RecruitmentController.js';
 import { ShiftController } from '../Controllers/Hr/ShiftController.js';
 import { HrDashboardController } from '../Controllers/Hr/HrDashboardController.js';
+import { HrReportsController } from '../Controllers/Hr/HrReportsController.js';
 
 const router = express.Router();
 
 router.use(verifyToken, requireRole('HR', 'Admin'));
 
 router.get('/dashboard', HrDashboardController.getDashboard);
+router.get('/reports/summary', HrReportsController.getSummary);
+router.get('/reports/export', HrReportsController.export);
 router.get('/employees', EmployeeController.getEmployees);
 router.get('/employees/:id', EmployeeController.getEmployeeById);
 router.post('/employees', EmployeeController.createEmployee);

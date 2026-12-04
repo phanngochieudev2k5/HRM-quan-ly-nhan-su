@@ -1,5 +1,576 @@
 .hr-reports-container {
   display: flex;
   flex-direction: column;
+  gap: 18px;
+  color: #0f172a;
+}
+
+.hr-report-header,
+.hr-report-actions,
+.hr-report-panel-heading,
+.hr-report-filter-actions,
+.hr-report-pagination,
+.hr-report-pagination > div {
+  display: flex;
+  align-items: center;
+}
+
+.hr-report-header {
+  justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
+}
+
+.hr-report-header h1 {
+  color: #0f172a;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.hr-report-header p,
+.hr-report-panel-heading p {
+  color: #64748b;
+  margin-top: 5px;
+}
+
+.hr-report-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hr-report-button,
+.hr-report-pagination button,
+.hr-report-clear-bucket {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  color: #334155;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.hr-report-button:hover,
+.hr-report-pagination button:hover:not(:disabled),
+.hr-report-clear-bucket:hover {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+
+.hr-report-button:disabled,
+.hr-report-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.hr-report-button-primary {
+  border-color: #0284c7;
+  color: #fff;
+  background: #0284c7;
+}
+
+.hr-report-button-primary:hover {
+  color: #fff;
+  border-color: #0369a1;
+  background: #0369a1;
+}
+
+.hr-report-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.hr-report-tabs button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 15px;
+  color: #475569;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hr-report-tabs button.active {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+.hr-report-filter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 13px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+
+.hr-report-filter label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hr-report-filter input,
+.hr-report-filter select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  outline: none;
+}
+
+.hr-report-filter input:focus,
+.hr-report-filter select:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .16);
+}
+
+.hr-report-search > div {
+  position: relative;
+}
+
+.hr-report-search svg {
+  position: absolute;
+  top: 11px;
+  left: 10px;
+  color: #94a3b8;
+}
+
+.hr-report-search input {
+  padding-left: 34px;
+}
+
+.hr-report-filter-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.hr-report-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.hr-report-kpis:has(.hr-report-stat:nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.hr-report-stat {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #e0f2fe;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+
+.hr-report-stat-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: #0284c7;
+  border-radius: 10px;
+  background: #e0f2fe;
+}
+
+.hr-report-stat-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hr-report-stat-copy > span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hr-report-stat-copy strong {
+  color: #0f172a;
+  font-size: 23px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.hr-report-stat-copy small {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.hr-report-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.hr-report-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+
+.hr-report-panel-heading {
+  min-height: 66px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.hr-report-panel-heading h2 {
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.hr-report-panel-heading p {
+  font-size: 12px;
+}
+
+.hr-report-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.hr-report-legend i {
+  width: 9px;
+  height: 9px;
+  margin-left: 6px;
+  border-radius: 2px;
+}
+
+.hr-report-legend .new-hire,
+.hr-report-bars .new-hire {
+  background: #38bdf8;
+}
+
+.hr-report-legend .termination,
+.hr-report-bars .termination {
+  background: #fb7185;
+}
+
+.hr-report-month-chart {
+  display: flex;
+  min-height: 210px;
+  align-items: flex-end;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 20px 16px 14px;
+}
+
+.hr-report-month {
+  display: flex;
+  min-width: 44px;
+  flex: 1 0 44px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.hr-report-bars {
+  display: flex;
+  width: 100%;
+  height: 150px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  border-bottom: 1px solid #cbd5e1;
+  background: repeating-linear-gradient(to top, #fff 0, #fff 36px, #f1f5f9 37px, #fff 38px);
+}
+
+.hr-report-bars i {
+  width: min(35%, 18px);
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+.hr-report-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hr-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.hr-report-table th,
+.hr-report-table td {
+  padding: 11px 13px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.hr-report-table th {
+  color: #475569;
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hr-report-table td {
+  color: #334155;
+  font-size: 12px;
+}
+
+.hr-report-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.hr-report-code {
+  color: #0369a1 !important;
+  font-weight: 700;
+}
+
+.hr-report-status {
+  display: inline-block;
+  padding: 4px 8px;
+  color: #0369a1;
+  border-radius: 999px;
+  background: #e0f2fe;
+}
+
+.hr-report-tenure-panel .hr-report-panel-heading {
+  border-bottom: 0;
+}
+
+.hr-report-tenure-chart {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  gap: 12px;
+  padding: 4px 16px 18px;
+}
+
+.hr-report-tenure-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  padding: 12px;
+  color: #475569;
+  text-align: left;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.hr-report-tenure-item:hover,
+.hr-report-tenure-item.selected {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+
+.hr-report-tenure-count {
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.hr-report-tenure-count small {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.hr-report-tenure-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #e2e8f0;
+}
+
+.hr-report-tenure-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #38bdf8;
+}
+
+.hr-report-tenure-item > span:last-child {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hr-report-data-panel .hr-report-panel-heading {
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.hr-report-empty-cell,
+.hr-report-loading,
+.hr-report-muted {
+  padding: 30px 16px !important;
+  color: #64748b !important;
+  text-align: center;
+}
+
+.hr-report-pagination {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.hr-report-pagination > div {
+  gap: 7px;
+}
+
+.hr-report-pagination button {
+  min-height: 32px;
+  padding: 0 11px;
+}
+
+.hr-report-error {
+  padding: 11px 14px;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+}
+
+@media (max-width: 1050px) {
+  .hr-report-filter {
+    grid-template-columns: repeat(3, minmax(140px, 1fr));
+  }
+
+  .hr-report-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hr-report-panels {
+    grid-template-columns: 1fr;
+  }
+
+  .hr-report-tenure-chart {
+    grid-template-columns: repeat(3, minmax(120px, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .hr-report-header h1 {
+    font-size: 21px;
+  }
+
+  .hr-report-filter {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+  }
+
+  .hr-report-search {
+    grid-column: 1 / -1;
+  }
+
+  .hr-report-filter-actions {
+    flex-wrap: wrap;
+  }
+
+  .hr-report-kpis,
+  .hr-report-kpis:has(.hr-report-stat:nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hr-report-stat {
+    padding: 12px;
+  }
+
+  .hr-report-stat-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .hr-report-stat-copy strong {
+    font-size: 19px;
+  }
+
+  .hr-report-tenure-chart {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  body {
+    color: #000;
+    background: #fff;
+  }
+
+  .hr-report-actions,
+  .hr-report-tabs,
+  .hr-report-filter,
+  .hr-report-pagination,
+  .hr-report-clear-bucket,
+  .app-sidebar,
+  .topbar {
+    display: none !important;
+  }
+
+  .hr-reports-container {
+    gap: 10px;
+  }
+
+  .hr-report-panel,
+  .hr-report-stat {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .hr-report-table-wrap {
+    overflow: visible;
+  }
+
+  .hr-report-table {
+    white-space: normal;
+    font-size: 9px;
+  }
+
+  .hr-report-table th,
+  .hr-report-table td {
+    padding: 5px;
+  }
 }
