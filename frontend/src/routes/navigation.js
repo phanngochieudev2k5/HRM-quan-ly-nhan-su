@@ -56,6 +56,8 @@ export const moduleToPath = (module, subModule = null) => {
             return '/employee/overtime';
         case 'employee-payslip':
             return '/employee/payslip';
+        case 'employee-kpi':
+            return '/employee/kpi';
         case 'employee-training':
             return '/employee/training';
 

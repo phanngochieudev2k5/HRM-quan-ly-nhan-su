@@ -22,6 +22,7 @@ import ShiftRoutes from './src/Routes/ShiftRoutes.js';
 import LeaveRoutes from './src/Routes/LeaveRoutes.js';
 import OvertimeRoutes from './src/Routes/OvertimeRoutes.js';
 import PayrollRoutes from './src/Routes/PayrollRoutes.js';
+import KpiRoutes from './src/Routes/KpiRoutes.js';
 import { DepartmentController } from './src/Controllers/Hr/DepartmentController.js';
 import { verifyToken } from './src/Middlewares/AuthMiddleware.js';
 import { requireRole } from './src/Middlewares/RoleMiddleware.js';
@@ -71,6 +72,7 @@ app.use('/api/shifts', ShiftRoutes);
 app.use('/api/leaves', LeaveRoutes);
 app.use('/api/overtime', OvertimeRoutes);
 app.use('/api/payroll', PayrollRoutes);
+app.use('/api/kpi', KpiRoutes);
 
 app.get(
     '/api/departments',

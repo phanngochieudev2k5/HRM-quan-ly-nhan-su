@@ -61,6 +61,7 @@ export default function Sidebar({ currentRole, activeModule, activeSubModule, on
           { id: 'employee-leave', label: 'Nghỉ phép của tôi', icon: CalendarDays },
           { id: 'employee-overtime', label: 'Đăng ký tăng ca (OT)', icon: Timer },
           { id: 'employee-payslip', label: 'Phiếu lương cá nhân', icon: DollarSign },
+          { id: 'employee-kpi', label: 'Đánh giá KPI của tôi', icon: Award },
           { id: 'employee-training', label: 'Khóa đào tạo nội bộ', icon: GraduationCap }
         ];
 
