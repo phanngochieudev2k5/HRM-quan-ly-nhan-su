@@ -26,6 +26,7 @@ import MyAttendanceView from './pages/roles/employee/MyAttendanceView';
 import MyLeaveView from './pages/roles/employee/MyLeaveView';
 import MyOvertimeView from './pages/roles/employee/MyOvertimeView';
 import MyPayslipView from './pages/roles/employee/MyPayslipView';
+import MyKpiView from './pages/roles/employee/MyKpiView';
 import MyTrainingView from './pages/roles/employee/MyTrainingView';
 
 import FinanceDashboard from './pages/roles/finance/FinanceDashboard';
@@ -278,6 +279,7 @@ export default function App() {
         <Route path="/employee/leave" element={<MyLeaveView />} />
         <Route path="/employee/overtime" element={<MyOvertimeView />} />
         <Route path="/employee/payslip" element={<MyPayslipView role="Employee" user={currentUser} />} />
+        <Route path="/employee/kpi" element={<MyKpiView />} />
         <Route path="/employee/training" element={<MyTrainingView />} />
 
         <Route path="/finance" element={<Navigate to="/finance/dashboard" replace />} />

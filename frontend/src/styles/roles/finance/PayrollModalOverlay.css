@@ -83,6 +83,15 @@
   padding: 20px 22px;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
+}
+
+.payslip-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .payslip-modal-footer {
