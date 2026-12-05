@@ -59,6 +59,26 @@ class ApiClient {
     return this.request(endpoint, { ...options, method: 'GET' });
   }
 
+  static async getBlob(endpoint) {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'GET',
+      headers: this.getHeaders(),
+    });
+
+    if (response.status === 401) {
+      localStorage.removeItem('hrm_token');
+      localStorage.removeItem('hrm_user');
+      window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.message || `Không thể tải tệp (${response.status}).`);
+    }
+
+    return response.blob();
+  }
+
   static post(endpoint, body, options = {}) {
     const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
     return this.request(endpoint, {

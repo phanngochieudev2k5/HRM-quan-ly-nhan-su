@@ -1,6 +1,17 @@
 import ApiClient from './ApiClient';
 
 export const HrService = {
+  async getHrDashboard(params = {}) {
+    const query = new URLSearchParams();
+    if (params.month) query.append('month', params.month);
+    if (params.year) query.append('year', params.year);
+    if (params.departmentId && params.departmentId !== 'all') {
+      query.append('departmentId', params.departmentId);
+    }
+    const res = await ApiClient.get(`/hr/dashboard?${query.toString()}`);
+    return res.data;
+  },
+
   async getEmployees(params = {}) {
     try {
       const query = new URLSearchParams();
